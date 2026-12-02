@@ -1,0 +1,14 @@
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+langgraph==0.2.50
+langchain-google-genai==2.1.12
+langchain-core>=0.3.0
+yfinance==0.2.50
+fredapi==0.5.2
+newsapi-python==0.2.7
+ta==0.11.0
+pandas==2.2.3
+pydantic==2.9.2
+python-dotenv==1.0.1
+websockets==13.1
+aiosqlite==0.20.0
