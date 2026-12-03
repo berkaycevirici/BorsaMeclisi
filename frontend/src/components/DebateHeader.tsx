@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { useDebateStore } from "../store/debateStore";
-import { Portfolio } from "./Portfolio";
 import { useTheme, type ThemeMode } from "../theme";
 
 const NAV = [
@@ -89,20 +88,6 @@ export const DebateHeader: React.FC = () => {
           ))}
         </div>
 
-        {/* Telegram */}
-        <a
-          href="https://t.me/borsaMeclisi_bot"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Telegram botu"
-          className="bm-btn bm-btn-quiet !h-9 !px-2.5 hidden sm:inline-flex"
-        >
-          <span className="text-[15px]">✈️</span>
-          <span className="text-[13px]">Telegram</span>
-        </a>
-
-        <Portfolio />
-
         {/* Mobil menü */}
         <button
           className="bm-btn bm-btn-quiet !h-9 !px-2 lg:hidden"
@@ -129,10 +114,6 @@ export const DebateHeader: React.FC = () => {
                   {item.label}
                 </a>
               ))}
-              <a href="https://t.me/borsaMeclisi_bot" target="_blank" rel="noopener noreferrer"
-                 className="rounded-[6px] px-3 py-2.5 text-sm font-medium" style={{ color: "var(--bm-text-muted)" }}>
-                Telegram botu
-              </a>
             </nav>
             <div>
               <p className="bm-label mb-2">Tema</p>

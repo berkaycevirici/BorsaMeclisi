@@ -19,13 +19,13 @@ const STEPS = [
 ];
 
 const SOURCES = [
-  { name: "Finnhub", scope: "NASDAQ fiyat, profil, metrik", state: "Ücretsiz katman kısıtlı", tone: "warn" },
-  { name: "SEC EDGAR", scope: "ABD bildirimleri (10-K, 10-Q, 8-K)", state: "Aktif · anahtarsız", tone: "gain" },
-  { name: "FRED", scope: "ABD makro göstergeleri", state: "Anahtar gerekir", tone: "warn" },
-  { name: "NewsAPI / Finnhub News", scope: "Haber akışı", state: "Plana bağlı", tone: "warn" },
-  { name: "yfinance", scope: "BIST fiyat ve geçmiş", state: "Resmî olmayan kaynak", tone: "warn" },
-  { name: "KAP", scope: "BIST bildirimleri", state: "Henüz aktif değil", tone: "loss" },
-  { name: "TCMB EVDS", scope: "Türkiye makro verisi", state: "Anahtar gerekir", tone: "warn" },
+  { name: "Finnhub", scope: "NASDAQ fiyat, profil, metrik" },
+  { name: "SEC EDGAR", scope: "ABD bildirimleri (10-K, 10-Q, 8-K)" },
+  { name: "FRED", scope: "ABD makro göstergeleri" },
+  { name: "NewsAPI / Finnhub News", scope: "Haber akışı" },
+  { name: "yfinance", scope: "BIST fiyat ve geçmiş" },
+  { name: "KAP", scope: "BIST bildirimleri" },
+  { name: "TCMB EVDS", scope: "Türkiye makro verisi" },
 ];
 
 export const LandingPage: React.FC = () => {
@@ -207,7 +207,6 @@ export const LandingPage: React.FC = () => {
               <tr>
                 <th>Kaynak</th>
                 <th>Kapsam</th>
-                <th>Durum</th>
               </tr>
             </thead>
             <tbody>
@@ -215,11 +214,6 @@ export const LandingPage: React.FC = () => {
                 <tr key={s.name}>
                   <td className="font-semibold" style={{ color: "var(--bm-text)" }}>{s.name}</td>
                   <td>{s.scope}</td>
-                  <td>
-                    <span className={`bm-badge ${s.tone === "gain" ? "is-gain" : s.tone === "loss" ? "is-loss" : "is-warn"}`}>
-                      {s.state}
-                    </span>
-                  </td>
                 </tr>
               ))}
             </tbody>
