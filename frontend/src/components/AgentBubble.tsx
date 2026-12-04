@@ -113,13 +113,6 @@ export const AgentBubble: React.FC<AgentBubbleProps> = ({ agent, data, isInterru
               </ul>
             </div>
           )}
-          {arg?.llm_meta?.model && (
-            <p className="mt-1 text-[10.5px] bm-mono" style={{ color: "var(--bm-text-faint)" }}>
-              {arg.llm_meta.model}
-              {typeof arg.llm_meta.key_index === "number" ? ` · key#${arg.llm_meta.key_index}` : ""}
-              {arg.llm_meta.fallback ? " · fallback" : ""}
-            </p>
-          )}
         </footer>
       </motion.article>
 
