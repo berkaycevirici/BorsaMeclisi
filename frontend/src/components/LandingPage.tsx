@@ -33,15 +33,12 @@ export const LandingPage: React.FC = () => {
   const error = useDebateStore((s) => s.error);
   const clearError = useDebateStore((s) => s.clearError);
   const [ticker, setTicker] = useState("NVDA");
-  const [market, setMarket] = useState<"NASDAQ" | "BIST">("NASDAQ");
 
   const start = (e: React.FormEvent) => {
     e.preventDefault();
     const symbol = ticker.trim().toUpperCase();
     if (!symbol) return;
-    const payload = market === "BIST"
-      ? `BIST:${symbol.replace(/^BIST:/, "")}`
-      : symbol.replace(/^NASDAQ:/, "");
+    const payload = symbol.replace(/^NASDAQ:/, "");
     sendDebateStart(payload, "Bu hisseyi alalım mı?");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -80,17 +77,10 @@ export const LandingPage: React.FC = () => {
 
             <form onSubmit={start} className="bm-card mt-7 p-3 max-w-[640px]">
               <div className="flex flex-col sm:flex-row gap-2">
-                <div className="bm-seg shrink-0" role="group" aria-label="Piyasa">
-                  {(["NASDAQ", "BIST"] as const).map((m) => (
-                    <button key={m} aria-pressed={market === m} onClick={() => setMarket(m)} type="button">
-                      {m}
-                    </button>
-                  ))}
-                </div>
                 <input
                   value={ticker}
                   onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                  placeholder={market === "NASDAQ" ? "NVDA, AAPL, MSFT…" : "THYAO, ASELS, EREGL…"}
+                  placeholder="NVDA, AAPL, MSFT…"
                   maxLength={14}
                   required
                   aria-label="Hisse sembolü"
@@ -100,9 +90,6 @@ export const LandingPage: React.FC = () => {
                   Analizi başlat
                 </button>
               </div>
-              <p className="mt-2 px-1 text-[12px]" style={{ color: "var(--bm-text-faint)" }}>
-                BIST sembolleri .IS uzantısı olmadan da çözümlenir. Analiz 2–3 dakika sürer.
-              </p>
             </form>
           </div>
 
