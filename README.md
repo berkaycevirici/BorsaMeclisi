@@ -5,8 +5,7 @@ araştırması platformu. Ajanlar birbirinden bağımsız görüş üretir; mode
 gerçek çelişkileri tespit eder; yalnızca gerektiğinde hedefli bir ikinci tur
 yürütülür ve nihai araştırma raporu oluşturulur.
 
-Arayüz NASDAQ odaklıdır. Backend'de BIST destek kodu bulunsa da ürün akışında
-gösterilmez.
+
 
 ## Özellikler
 
