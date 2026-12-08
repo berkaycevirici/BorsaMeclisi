@@ -5,7 +5,7 @@ import { useDebateSocket } from "../hooks/useDebateSocket";
 import { useDebateStore } from "../store/debateStore";
 
 import { API_BASE as API } from "../config";
-const BIST = ["THYAO.IS", "EREGL.IS", "ASELS.IS", "TUPRS.IS", "SISE.IS"];
+const QUICK = ["NVDA", "AAPL", "MSFT", "TSLA", "AMZN"];
 
 interface Quote {
   c?: number | null;
@@ -126,7 +126,7 @@ export const Portfolio: React.FC = () => {
                     <input
                       value={ticker}
                       onChange={e => setTicker(e.target.value.toUpperCase())}
-                      placeholder="AAPL, THYAO.IS..."
+                      placeholder="AAPL, NVDA..."
                       maxLength={12}
                       className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm font-bold uppercase focus:ring-2 focus:ring-blue-500 outline-none"
                       required
@@ -161,9 +161,9 @@ export const Portfolio: React.FC = () => {
                   </div>
                 </form>
 
-                {/* BIST hızlı ekle */}
+                {/* Hızlı ekle */}
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  {BIST.map(t => (
+                  {QUICK.map(t => (
                     <button key={t} onClick={() => setTicker(t)}
                       className="px-2 py-1 bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold rounded-lg hover:bg-orange-100">
                       {t}

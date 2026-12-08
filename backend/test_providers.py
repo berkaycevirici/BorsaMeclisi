@@ -79,6 +79,42 @@ def test_sec_unknown_and_error():
     print("PASS sec_unknown_and_error")
 
 
+def test_sec_free_cash_flow():
+    cache_utils._cache.clear()
+    orig = providers.requests.get
+    ocf_payload = {"units": {"USD": [{
+        "start": "2025-01-01", "end": "2025-12-31", "val": 1300,
+        "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-01",
+    }]}}
+    capex_payload = {"units": {"USD": [{
+        "start": "2025-01-01", "end": "2025-12-31", "val": 300,
+        "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-01",
+    }]}}
+
+    def fake_get(url, **kw):
+        if "company_tickers.json" in url:
+            return FakeResp({"0": {"cik_str": 1045810, "ticker": "NVDA", "title": "NVIDIA"}})
+        if "NetCashProvidedByUsedInOperatingActivities" in url:
+            return FakeResp(ocf_payload)
+        if "PaymentsToAcquirePropertyPlantAndEquipment" in url:
+            return FakeResp(capex_payload)
+        raise AssertionError(f"beklenmeyen URL: {url}")
+
+    providers.requests.get = fake_get
+    try:
+        res = providers.get_sec_free_cash_flow("NVDA")
+    finally:
+        providers.requests.get = orig
+        cache_utils._cache.clear()
+
+    assert res["available"] is True
+    assert res["value"] == 1000.0  # 1300 - 300
+    assert res["as_of"] == "2025-12-31"
+    assert res["filed_at"] == "2026-02-01"
+    assert res["source"] == "SEC EDGAR XBRL"
+    print("PASS sec_free_cash_flow")
+
+
 def test_kap_adapter():
     old = os.environ.pop("KAP_API_URL", None)
     try:
@@ -245,6 +281,7 @@ def test_news_finnhub_fallback():
 def main():
     test_sec_success()
     test_sec_unknown_and_error()
+    test_sec_free_cash_flow()
     test_kap_adapter()
     test_evds()
     test_fred_static_fallback_and_real()

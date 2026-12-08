@@ -154,6 +154,119 @@ def get_sec_filings(symbol: str, limit: int = 5) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# SEC XBRL — serbest nakit akışı (10-K: işletme nakit akışı − capex)
+# ---------------------------------------------------------------------------
+
+_SEC_CONCEPT = "https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/us-gaap/{tag}.json"
+
+_OCF_TAGS = (
+    "NetCashProvidedByUsedInOperatingActivities",
+    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+)
+_CAPEX_TAGS = (
+    "PaymentsToAcquirePropertyPlantAndEquipment",
+    "PaymentsToAcquireProductiveAssets",
+    "PaymentsForConstructionInProcess",
+)
+
+
+def _sec_annual_value(cik: str, tag: str):
+    r = requests.get(
+        _SEC_CONCEPT.format(cik=cik, tag=tag),
+        headers=_sec_headers(),
+        timeout=_HTTP_TIMEOUT,
+    )
+    r.raise_for_status()
+    units = (r.json().get("units") or {}).get("USD") or []
+    annual = [
+        e for e in units
+        if e.get("val") is not None and str(e.get("form", "")).startswith("10-K")
+        and (e.get("fp") == "FY" or e.get("fp") in (None, ""))
+    ]
+    if not annual:
+        annual = [e for e in units if e.get("val") is not None]
+    if not annual:
+        return None
+    annual.sort(key=lambda e: (str(e.get("end") or ""), str(e.get("filed") or "")))
+    return annual[-1]
+
+
+def get_sec_free_cash_flow(symbol: str) -> dict:
+    """NASDAQ şirketleri için SEC 10-K verisinden FCF.
+
+    FCF = NetCashProvidedByUsedInOperatingActivities − |capex|
+    """
+    key = f"_sec_fcf_{symbol.upper()}"
+    if cache_utils.has(key):
+        return cache_utils.get(key)
+
+    tick = symbol.upper().strip()
+    info = sec_cik_map().get(tick)
+    if not info:
+        result = _unavailable("SEC EDGAR XBRL", f"SEC kaydı bulunamadı: {tick}")
+        cache_utils.set(key, result, ttl=3600)
+        return result
+
+    cik = f"{info['cik']:010d}"
+    try:
+        ocf = None
+        ocf_tag = None
+        for tag in _OCF_TAGS:
+            try:
+                ocf = _sec_annual_value(cik, tag)
+                if ocf:
+                    ocf_tag = tag
+                    break
+            except Exception:
+                continue
+        capex = None
+        capex_tag = None
+        for tag in _CAPEX_TAGS:
+            try:
+                capex = _sec_annual_value(cik, tag)
+                if capex:
+                    capex_tag = tag
+                    break
+            except Exception:
+                continue
+
+        if not ocf:
+            result = _unavailable(
+                "SEC EDGAR XBRL",
+                "İşletme nakit akışı (10-K) bulunamadı.",
+            )
+            cache_utils.set(key, result, ttl=3600)
+            return result
+
+        ocf_val = float(ocf["val"])
+        capex_val = abs(float(capex["val"])) if capex else 0.0
+        fcf = ocf_val - capex_val
+        result = {
+            "available": True,
+            "source": "SEC EDGAR XBRL",
+            "value": fcf,
+            "currency": "USD",
+            "operating_cash_flow": ocf_val,
+            "capex": capex_val,
+            "as_of": ocf.get("end"),
+            "filed_at": ocf.get("filed"),
+            "fy": ocf.get("fy"),
+            "fp": ocf.get("fp"),
+            "concepts": [ocf_tag] + ([capex_tag] if capex_tag else []),
+            "fetched_at": _now_iso(),
+            "errors": [],
+            "is_fallback": False,
+        }
+        cache_utils.set(key, result, ttl=24 * 3600)
+        return result
+    except Exception as e:
+        logger.warning("sec_fcf_failed symbol=%s err=%s", tick, redact(e))
+        result = _unavailable("SEC EDGAR XBRL", f"SEC XBRL erişim hatası: {redact(e)}")
+        cache_utils.set(key, result, ttl=3600)
+        return result
+
+
+# ---------------------------------------------------------------------------
 # KAP — Türkiye Kamuyu Aydınlatma Platformu
 # ---------------------------------------------------------------------------
 # KAP'ın genel erişimli, dokümante edilmiş bir public API'si yoktur.

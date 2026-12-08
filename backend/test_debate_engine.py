@@ -315,6 +315,11 @@ def test_synthesis_merges_rounds():
                             "data_quality": {"sources": ["finnhub"], "price": {},
                                              "missing_fields": [], "errors": [],
                                              "market": "NASDAQ"},
+                            "financial_metrics": {
+                                "free_cash_flow": 123.0, "operating_cash_flow": 130.0,
+                                "capex": 7.0, "currency": "USD", "as_of": "2025-01-31",
+                                "source": "SEC EDGAR XBRL",
+                            },
                             "filings": {"available": True, "source": "SEC EDGAR",
                                         "as_of": "2025-02-20", "errors": [],
                                         "items": [{"type": "10-K", "filed_at": "2025-02-20"}]}},
@@ -339,6 +344,8 @@ def test_synthesis_merges_rounds():
     assert s["market"] == "NASDAQ"
     assert s["filings_meta"]["available"] is True
     assert s["filings_meta"]["source"] == "SEC EDGAR"
+    assert s["financial_metrics"]["free_cash_flow"] == 123.0
+    assert s["financial_metrics"]["as_of"] == "2025-01-31"
     print("PASS synthesis_merges_rounds")
 
 

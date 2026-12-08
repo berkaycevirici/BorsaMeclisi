@@ -526,6 +526,7 @@ async def synthesize(state: DebateState) -> dict:
         "data_quality": data_quality,
         "data_sources": data_quality.get("sources", []),
         "price_info": data_quality.get("price", {}),
+        "financial_metrics": snapshot.get("financial_metrics"),
         "filings": (snapshot.get("filings") or {}).get("items", []),
         "filings_meta": {
             "available": (snapshot.get("filings") or {}).get("available", False),

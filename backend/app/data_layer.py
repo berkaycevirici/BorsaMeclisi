@@ -184,7 +184,7 @@ def _build_snapshot_sync(symbol: str, market: str) -> dict:
 
     # Sağlayıcı bölümlerini paralel topla (ilk gecikmeyi kısaltır).
     profile_errors: list[str] = []
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         f_hist = ex.submit(
             lambda: _safe(lambda: tools.fh_history(symbol, "1y"), errors, "history", None))
         f_profile = ex.submit(
@@ -216,9 +216,15 @@ def _build_snapshot_sync(symbol: str, market: str) -> dict:
             f_quote = ex.submit(
                 lambda: _safe(lambda: tools.quote_for_market(symbol, market),
                               errors, "quote", {}))
+        f_fcf = None
+        if market == markets.NASDAQ:
+            f_fcf = ex.submit(
+                lambda: _safe(lambda: providers.get_sec_free_cash_flow(symbol),
+                              errors, "fcf", {}))
 
         df = f_hist.result()
         profile = f_profile.result() or {}
+        fcf = f_fcf.result() if f_fcf else {}
         news = f_news.result() or {}
         fred = f_fred.result() or {}
         filings = f_filings.result() or {}
@@ -230,6 +236,35 @@ def _build_snapshot_sync(symbol: str, market: str) -> dict:
                           errors, "quote", {}) or {}
 
     errors.extend(profile_errors)
+    financial_metrics = None
+    if market == markets.NASDAQ:
+        if fcf.get("available"):
+            # Finnhub ücretsiz metrikte FCF yok; gerçek değeri SEC 10-K'dan al.
+            profile = dict(profile)
+            profile["freeCashflow"] = fcf["value"]
+            financial_metrics = {
+                "free_cash_flow": fcf["value"],
+                "operating_cash_flow": fcf.get("operating_cash_flow"),
+                "capex": fcf.get("capex"),
+                "currency": fcf.get("currency", "USD"),
+                "as_of": fcf.get("as_of"),
+                "filed_at": fcf.get("filed_at"),
+                "source": "SEC EDGAR XBRL",
+                "method": "10-K işletme nakit akışı − capex",
+                "concepts": fcf.get("concepts", []),
+                "is_fallback": False,
+            }
+        else:
+            financial_metrics = {
+                "free_cash_flow": None,
+                "currency": "USD",
+                "as_of": None,
+                "source": "SEC EDGAR XBRL",
+                "reason": fcf.get("reason") or "FCF verisi alınamadı.",
+                "is_fallback": False,
+            }
+            missing.append("free_cash_flow")
+
     profile_partial = bool(profile_errors) or not profile
     if not profile:
         missing.append("company_profile")
@@ -308,6 +343,8 @@ def _build_snapshot_sync(symbol: str, market: str) -> dict:
         sources.add(local_macro.get("source"))
     if filings.get("available"):
         sources.add(filings.get("source"))
+    if financial_metrics and financial_metrics.get("free_cash_flow") is not None:
+        sources.add("SEC EDGAR XBRL")
 
     data_quality = {
         "snapshot_id": str(uuid.uuid4()),
@@ -348,6 +385,7 @@ def _build_snapshot_sync(symbol: str, market: str) -> dict:
         "market": market,
         "currency": currency,
         "fetched_at": fetched_at,
+        "financial_metrics": financial_metrics,
         "quote": quote,
         "history": {
             "rows": 0 if df is None else len(df),

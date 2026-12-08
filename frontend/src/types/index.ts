@@ -113,6 +113,18 @@ export interface FilingItem {
 export interface Synthesis {
   verdict: "BUY" | "HOLD" | "SELL" | "WAIT";
   data_quality?: DataQuality;
+  financial_metrics?: {
+    free_cash_flow?: number | null;
+    operating_cash_flow?: number | null;
+    capex?: number | null;
+    currency?: string;
+    as_of?: string | null;
+    filed_at?: string | null;
+    source?: string;
+    method?: string;
+    reason?: string;
+    is_fallback?: boolean;
+  };
   data_sources?: string[];
   price_info?: PriceInfo;
   filings?: FilingItem[];

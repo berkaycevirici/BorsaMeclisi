@@ -9,6 +9,21 @@ import { useTheme } from "../theme";
 
 import { API_BASE as API } from "../config";
 
+const formatMoney = (value?: number | null): string => {
+  if (value == null || Number.isNaN(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `$${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `$${(value / 1e6).toFixed(1)}M`;
+  return `$${value.toFixed(0)}`;
+};
+
+const CONFIDENCE_LABELS: Record<string, string> = {
+  evidence_strength: "Kanıt gücü",
+  data_quality: "Veri kalitesi",
+  agreement: "Fikir birliği",
+  contradiction_resolution: "Çelişki çözümü",
+};
+
 const VERDICT_LABEL: Record<string, string> = {
   BUY: "Alış",
   SELL: "Satış",
@@ -175,7 +190,9 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[11.5px]">
               {Object.entries(data.confidence_breakdown.components).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-2">
-                  <dt style={{ color: "var(--bm-text-faint)" }}>{k.split("_").join(" ")}</dt>
+                  <dt style={{ color: "var(--bm-text-faint)" }}>
+                    {CONFIDENCE_LABELS[k] || k.split("_").join(" ")}
+                  </dt>
                   <dd className="bm-mono" style={{ color: "var(--bm-text-muted)" }}>{v}</dd>
                 </div>
               ))}
@@ -380,6 +397,42 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
         </div>
       )}
 
+      {/* Finansal özet — SEC 10-K */}
+      {data.financial_metrics && data.financial_metrics.free_cash_flow != null && (
+        <Section title="Finansal özet" aside={
+          <span className="text-[11.5px]" style={{ color: "var(--bm-text-faint)" }}>
+            {data.financial_metrics.source || "SEC EDGAR XBRL"}
+            {data.financial_metrics.as_of ? ` · ${data.financial_metrics.as_of}` : ""}
+          </span>
+        }>
+          <div className="bm-panel p-4 grid gap-4 sm:grid-cols-3">
+            <div>
+              <p className="bm-label mb-1">Serbest nakit akışı</p>
+              <p className="bm-mono text-[20px] font-semibold" style={{ color: "var(--bm-gain)" }}>
+                {formatMoney(data.financial_metrics.free_cash_flow)}
+              </p>
+            </div>
+            <div>
+              <p className="bm-label mb-1">İşletme nakit akışı</p>
+              <p className="bm-mono text-[15px] font-semibold">
+                {formatMoney(data.financial_metrics.operating_cash_flow)}
+              </p>
+            </div>
+            <div>
+              <p className="bm-label mb-1">Capex</p>
+              <p className="bm-mono text-[15px] font-semibold">
+                {formatMoney(data.financial_metrics.capex)}
+              </p>
+            </div>
+          </div>
+          <p className="mt-2 text-[11.5px]" style={{ color: "var(--bm-text-faint)" }}>
+            {data.financial_metrics.method || "10-K işletme nakit akışı − capex"}
+            {data.financial_metrics.filed_at ? ` · bildirilme: ${data.financial_metrics.filed_at}` : ""}
+            {data.financial_metrics.currency ? ` · ${data.financial_metrics.currency}` : ""}
+          </p>
+        </Section>
+      )}
+
       {/* Veri kalitesi */}
       {data.data_quality && (
         <Section title="Veri kalitesi" aside={
@@ -403,7 +456,7 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
             {(data.data_quality.missing_fields || []).length > 0 && (
               <p>Eksik veri: {(data.data_quality.missing_fields || []).join(", ")}</p>
             )}
-            {(data.filings || []).length > 0 && data.market !== "BIST" && (
+            {(data.filings || []).length > 0 && (
               <div>
                 <span className="font-semibold" style={{ color: "var(--bm-text)" }}>SEC bildirimleri: </span>
                 {(data.filings || []).slice(0, 5).map((f, i) => (
@@ -414,35 +467,6 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
               </div>
             )}
           </div>
-        </Section>
-      )}
-
-      {/* KAP */}
-      {data.market === "BIST" && (
-        <Section title="KAP bildirimleri" aside={
-          <span className="text-[11.5px]" style={{ color: "var(--bm-text-faint)" }}>
-            {data.filings_meta?.as_of ? `son bildirim: ${data.filings_meta.as_of}` : "tarih bilinmiyor"}
-          </span>
-        }>
-          {data.filings_meta?.available && (data.filings || []).length > 0 ? (
-            <ul className="bm-card-flat divide-y" style={{ borderColor: "var(--bm-border)" }}>
-              {(data.filings || []).map((f, i) => (
-                <li key={i} className="p-3.5 flex flex-wrap items-center gap-2 text-[12.5px]">
-                  <span className="bm-badge">{f.type || "Bildirim"}</span>
-                  <span style={{ color: "var(--bm-text-faint)" }}>{f.filed_at || "tarih yok"}</span>
-                  <span className="flex-1 min-w-0">{f.title || "Başlık yok"}</span>
-                  {f.url && <a className="bm-link" href={f.url} target="_blank" rel="noopener noreferrer">kaynak</a>}
-                </li>
-              ))}
-            </ul>
-          ) : data.filings_meta?.available ? (
-            <p className="text-[12.5px]" style={{ color: "var(--bm-text-faint)" }}>Bu şirket için KAP bildirimi bulunamadı.</p>
-          ) : (
-            <div className="bm-alert is-warn">
-              <p className="font-semibold mb-1" style={{ color: "var(--bm-text)" }}>KAP entegrasyonu henüz aktif değil.</p>
-              <p>{data.filings_meta?.reason || "KAP için genel erişimli resmî API bulunmuyor; yapılandırma gerekiyor."}</p>
-            </div>
-          )}
         </Section>
       )}
 

@@ -23,9 +23,7 @@ const SOURCES = [
   { name: "SEC EDGAR", scope: "ABD bildirimleri (10-K, 10-Q, 8-K)" },
   { name: "FRED", scope: "ABD makro göstergeleri" },
   { name: "NewsAPI / Finnhub News", scope: "Haber akışı" },
-  { name: "yfinance", scope: "BIST fiyat ve geçmiş" },
-  { name: "KAP", scope: "BIST bildirimleri" },
-  { name: "TCMB EVDS", scope: "Türkiye makro verisi" },
+  { name: "yfinance", scope: "Tarihsel fiyat verisi (resmî olmayan)" },
 ];
 
 export const LandingPage: React.FC = () => {
@@ -70,7 +68,7 @@ export const LandingPage: React.FC = () => {
               Hisse kararını tek bir görüşe değil, dört ajanın tartışmasına bırakın.
             </h1>
             <p className="mt-5 text-[15.5px] leading-7 max-w-[62ch]" style={{ color: "var(--bm-text-muted)" }}>
-              NASDAQ ve BIST hisseleri Bull, Bear, Technical ve Macro perspektiflerinden incelenir.
+              NASDAQ hisseleri Bull, Bear, Technical ve Macro perspektiflerinden incelenir.
               Ajanlar iddialarını kanıtla savunur; moderatör gerçek çelişkileri ayırır ve yalnızca
               gerektiğinde hedefli bir ikinci tur başlatır.
             </p>
@@ -211,7 +209,7 @@ export const LandingPage: React.FC = () => {
           <p className="font-semibold mb-1" style={{ color: "var(--bm-text)" }}>Risk ve kapsam</p>
           BorsaMeclisi eğitim amaçlı bir araştırma aracıdır; çıktıları yatırım tavsiyesi değildir.
           Fiyatlar gecikmeli veya fallback kaynaklı olabilir. Güven skoru kalibre edilmiş bir olasılık değildir.
-          KAP ve TCMB EVDS erişimi yapılandırılmadıysa rapor bunu eksik veri olarak işaretler.
+          Finansal tablo verileri SEC EDGAR (10-K) üzerinden alınır; eksik alanlar raporda açıkça işaretlenir.
         </div>
       </section>
     </div>

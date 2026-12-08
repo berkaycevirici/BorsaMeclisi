@@ -182,6 +182,15 @@ export const DebateStage: React.FC = () => {
       )}
 
       {status === "complete" && synthesis && (
+        <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2">
+          <span className="bm-badge is-gain">Rapor hazır</span>
+          <span className="text-[12px]" style={{ color: "var(--bm-text-muted)" }}>
+            Analiz tamamlandı; nihai araştırma raporu aşağıda.
+          </span>
+        </div>
+      )}
+
+      {status === "complete" && synthesis && (
         <div className="max-w-4xl mx-auto">
           <Suspense fallback={<div className="py-12 text-center text-sm" style={{ color: "var(--bm-text-faint)" }}>Rapor yükleniyor…</div>}>
             <SynthesisReport data={synthesis} />

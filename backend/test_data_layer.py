@@ -46,6 +46,7 @@ def _patch_sources():
         "info": tools.fh_info, "news": providers.get_news,
         "fred": providers.get_fred_macro, "evds": providers.get_evds_macro,
         "kap": providers.get_kap_filings, "sec": providers.get_sec_filings,
+        "fcf": providers.get_sec_free_cash_flow,
     }
     tools.quote_for_market = lambda t, m=None: {
         "c": None, "last_close": 10.0, "is_fallback": True,
@@ -78,6 +79,12 @@ def _patch_sources():
                    "url": "https://sec/1", "source": "SEC EDGAR"}],
         "errors": [], "is_fallback": False,
     }
+    providers.get_sec_free_cash_flow = lambda symbol: {
+        "available": True, "source": "SEC EDGAR XBRL", "value": 123.0,
+        "operating_cash_flow": 130.0, "capex": 7.0, "currency": "USD",
+        "as_of": "2025-01-31", "filed_at": "2025-02-20",
+        "concepts": ["ocf", "capex"], "is_fallback": False, "errors": [],
+    }
     return saved
 
 
@@ -90,6 +97,7 @@ def _restore(saved):
     providers.get_evds_macro = saved["evds"]
     providers.get_kap_filings = saved["kap"]
     providers.get_sec_filings = saved["sec"]
+    providers.get_sec_free_cash_flow = saved["fcf"]
 
 
 def test_snapshot_metadata():
@@ -139,6 +147,9 @@ def test_snapshot_tool_outputs_and_profile():
     assert outputs["get_price_data"]["as_of"] == AS_OF
     assert outputs["get_macro_indicators"]["is_fallback"] is True
     assert snap["filings"]["items"][0]["url"] == "https://sec/1"
+    assert snap["financial_metrics"]["free_cash_flow"] == 123.0
+    assert snap["financial_metrics"]["as_of"] == "2025-01-31"
+    assert outputs["get_balance_sheet_risks"]["free_cash_flow"] == 123.0
     print("PASS snapshot_tool_outputs")
 
 

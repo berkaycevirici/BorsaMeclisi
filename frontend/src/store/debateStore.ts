@@ -207,7 +207,15 @@ export const useDebateStore = create<DebateStore>((set) => ({
   },
 
   setSynthesis: (data) => {
-    set({ status: "complete", synthesis: data });
+    set((state) => ({
+      status: "complete",
+      synthesis: data,
+      phase: "synthesis",
+      moderator: {
+        ...state.moderator,
+        roundStatus: "Rapor hazır — analiz tamamlandı",
+      },
+    }));
   },
 
   sendInterrupt: (target: string, message: string) => {
