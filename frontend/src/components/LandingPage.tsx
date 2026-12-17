@@ -31,13 +31,15 @@ export const LandingPage: React.FC = () => {
   const error = useDebateStore((s) => s.error);
   const clearError = useDebateStore((s) => s.clearError);
   const [ticker, setTicker] = useState("NVDA");
+  const [question, setQuestion] = useState("");
 
   const start = (e: React.FormEvent) => {
     e.preventDefault();
     const symbol = ticker.trim().toUpperCase();
     if (!symbol) return;
     const payload = symbol.replace(/^NASDAQ:/, "");
-    sendDebateStart(payload, "Bu hisseyi alalım mı?");
+    const q = question.trim();
+    sendDebateStart(payload, q || "Bu hisseyi alalım mı?");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -88,6 +90,14 @@ export const LandingPage: React.FC = () => {
                   Analizi başlat
                 </button>
               </div>
+              <input
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Opsiyonel soru: ör. 1 ay içinde bu hisse ne olur?"
+                maxLength={300}
+                aria-label="Analiz sorusu (opsiyonel)"
+                className="bm-input w-full mt-2 text-[13.5px]"
+              />
             </form>
           </div>
 

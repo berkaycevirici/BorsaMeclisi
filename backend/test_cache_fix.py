@@ -103,7 +103,7 @@ def test_fh_info_moderator_prefetch_warms_tool_cache():
 
 
 # ---------------------------------------------------------------------------
-# fh_history (uses yfinance internally)
+# fh_history (uses Yahoo chart API via requests.get)
 # ---------------------------------------------------------------------------
 
 FAKE_DF = pd.DataFrame(
@@ -113,9 +113,25 @@ FAKE_DF = pd.DataFrame(
 )
 
 
+def _fake_chart_response():
+    resp = MagicMock()
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {"chart": {"result": [{
+        "timestamp": [int(t.timestamp()) for t in FAKE_DF.index],
+        "indicators": {
+            "quote": [{
+                "open": list(FAKE_DF["Open"]), "high": list(FAKE_DF["High"]),
+                "low": list(FAKE_DF["Low"]), "volume": list(FAKE_DF["Volume"]),
+            }],
+            "adjclose": [{"adjclose": list(FAKE_DF["Close"])}],
+        },
+    }]}}
+    return resp
+
+
 def test_fh_history_caches_on_first_call():
     _clear_cache()
-    with patch("yfinance.download", return_value=FAKE_DF) as mock_dl:
+    with patch("app.tools.requests.get", return_value=_fake_chart_response()) as mock_dl:
         df = fh_history("AAPL", "1y")
     assert not df.empty
     assert cache_utils.has("_fh_history_AAPL_1y"), "history must be stored in cache"
@@ -123,11 +139,11 @@ def test_fh_history_caches_on_first_call():
 
 def test_fh_history_second_call_skips_network():
     _clear_cache()
-    with patch("yfinance.download", return_value=FAKE_DF) as mock_dl:
-        fh_history("AAPL", "1y")   # first — hits yfinance
+    with patch("app.tools.requests.get", return_value=_fake_chart_response()) as mock_dl:
+        fh_history("AAPL", "1y")   # first — hits network
         fh_history("AAPL", "1y")   # second — must use cache
         assert mock_dl.call_count == 1, (
-            f"yfinance.download called {mock_dl.call_count} times; expected 1"
+            f"requests.get called {mock_dl.call_count} times; expected 1"
         )
 
 

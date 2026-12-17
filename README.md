@@ -10,6 +10,8 @@ yürütülür ve nihai araştırma raporu oluşturulur.
 ## Özellikler
 
 - **NASDAQ analizi:** sembol çözümleme ve sağlayıcı yönlendirmesi
+- **Kullanıcı itirazı:** analiz sırasında bir ajana itiraz yazılabilir; moderatör ve sentez değerlendirir
+- **Portföy:** hisse ekleme, canlı fiyat, hızlı sinyal ve tek tıkla analiz
 - **Dört ajan:** Bull (yükseliş), Bear (düşüş), Technical (teknik), Macro (makro)
 - **Ortak veri snapshot'ı:** aynı analizde tüm ajanlar aynı veriyi kullanır
 - **Moderatör:** yapılandırılmış çelişki tespiti; farklı zaman ufukları tek başına
@@ -47,7 +49,17 @@ Veri snapshot → 4 ajan (paralel) → Moderatör çelişki tespiti
 
 ## Kurulum
 
-### Backend
+> **Python 3.11 veya 3.12 gerekir.** Python 3.13+ ile `pandas==2.2.3` ve
+> `pydantic==2.9.2` kurulamaz. Node.js 18+ gerekir.
+
+### Hızlı başlatma
+
+- **macOS / Linux:** `./start.sh` — venv'i (gerekirse) kurar, backend ve frontend'i başlatır.
+- **Windows:** `start.bat` — önce aşağıdaki backend kurulumunu bir kez yapın.
+
+Her iki yol da önce `backend/.env` dosyasının doldurulmuş olmasını bekler.
+
+### Backend (Windows)
 
 ```powershell
 cd backend
@@ -57,6 +69,16 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 # .env içindeki anahtarları doldurun
 uvicorn app.main:app --reload --port 8000
+```
+
+### Backend (macOS / Linux)
+
+```bash
+cd backend
+python3.12 -m venv venv
+./venv/bin/pip install -r requirements.txt
+cp .env.example .env   # anahtarları doldurun
+./venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
 ### Frontend
@@ -87,6 +109,7 @@ Kök dizinden `start.bat` ile ikisi birlikte açılabilir.
 | `TELEGRAM_BOT_TOKEN` | Opsiyonel | Telegram botu |
 | `TELEGRAM_CHAT_ID` | Opsiyonel | Varsayılan gönderim sohbeti |
 | `CORS_ORIGINS` | Evet | İzinli frontend origin'leri |
+| `TELEGRAM_WEBHOOK_SECRET` | Opsiyonel | Webhook modu için gizli anahtar; tanımlı değilse webhook kapalıdır (yerelde polling kullanılır) |
 | `DATABASE_URL` | Opsiyonel | SQLite yolu |
 
 > Gerçek anahtarları repoya eklemeyin. `.env` Git tarafından yok sayılır.
@@ -122,6 +145,7 @@ cd backend
 .\venv\Scripts\python.exe test_telegram.py
 .\venv\Scripts\python.exe test_telegram_flow.py
 .\venv\Scripts\python.exe test_telegram_report.py
+.\venv\Scripts\python.exe test_final_fixes.py
 
 cd ..\frontend
 npx tsc -b

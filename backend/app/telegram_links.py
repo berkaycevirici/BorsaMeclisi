@@ -68,7 +68,7 @@ def remove_link(user_id: str) -> None:
     TelegramLink.delete().where(TelegramLink.user_id == user_id).execute()
 
 
-def create_code(user_id: str, ttl_seconds: int = 600) -> str:
+def create_code(user_id: str, ttl_seconds: int = 1800) -> str:
     TelegramLinkCode.delete().where(TelegramLinkCode.user_id == user_id).execute()
     code = secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8].upper()
     TelegramLinkCode.create(

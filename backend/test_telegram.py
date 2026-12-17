@@ -1,8 +1,15 @@
 """Telegram entegrasyonu mock testleri (ağ yok) + endpoint davranışı."""
 
+import atexit
 import os
+import pathlib
 
-from fastapi.testclient import TestClient
+# Gerçek borsa.db'ye dokunmamak için geçici veritabanı
+DB_FILE = "test_telegram.db"
+os.environ["DATABASE_URL"] = f"sqlite:///./{DB_FILE}"
+atexit.register(lambda: pathlib.Path(DB_FILE).unlink(missing_ok=True))
+
+from fastapi.testclient import TestClient  # noqa: E402
 
 from app import telegram_utils as tg
 from app.main import app

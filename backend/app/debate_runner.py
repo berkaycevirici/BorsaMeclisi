@@ -7,7 +7,7 @@ import uuid
 import datetime
 
 from .graph import build_debate_graph
-from . import report_store
+from . import report_store, llm_manager
 from .redact import redact
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,8 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
                 node = _node_of(event)
                 if node in AGENTS:
                     chunk = event.get("data", {}).get("chunk", {})
-                    content = getattr(chunk, "content", None)
+                    # Akış parçası liste olarak da gelebilir (str += list çökmesin)
+                    content = llm_manager.content_to_text(getattr(chunk, "content", None))
                     if not content or "---METADATA---" in buffers[node]:
                         continue
                     buffers[node] += content

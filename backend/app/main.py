@@ -1,4 +1,4 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Dict, Any
 import json
@@ -26,11 +26,17 @@ from .telegram_utils import send_to_telegram
 from .tools import check_manipulation
 from .telegram_bot import handle_telegram_update, start_polling, format_report_messages
 
-app = FastAPI()
+from contextlib import asynccontextmanager
 
-@app.on_event("startup")
-async def startup():
-    asyncio.create_task(start_polling())
+
+@asynccontextmanager
+async def lifespan(_app):
+    polling = asyncio.create_task(start_polling())
+    yield
+    polling.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
 
 def allowed_origins() -> list[str]:
     default = (
@@ -217,7 +223,7 @@ async def telegram_link_code(user_id: str = Depends(current_user_id)):
     return {
         "ok": True,
         "code": code,
-        "expires_in": 600,
+        "expires_in": 1800,
         "instructions": f"Telegram botuna /start {code} mesajını gönderin.",
     }
 
@@ -291,23 +297,42 @@ async def telegram_report(body: dict, user_id: str = Depends(current_user_id)):
     return payload
 
 @app.post("/webhook/telegram")
-async def telegram_webhook(update: dict):
-    """Webhook mode (production/ngrok). Polling is used by default locally."""
+async def telegram_webhook(update: dict, request: Request):
+    """Webhook modu (production/ngrok). Yerelde varsayılan polling'dir.
+
+    TELEGRAM_WEBHOOK_SECRET tanımlı değilse webhook kapalıdır; tanımlıysa Telegram'ın
+    X-Telegram-Bot-Api-Secret-Token başlığı bu değerle eşleşmelidir.
+    """
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(404, "Webhook devre dışı")
+    if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != secret:
+        raise HTTPException(403, "Geçersiz webhook imzası")
     asyncio.create_task(handle_telegram_update(update))
     return {"ok": True}
 
 # ===== HEALTH =====
 
+def _env_configured(name: str) -> bool:
+    value = os.getenv(name, "").strip()
+    return bool(value) and not value.startswith("your_")
+
+
 @app.get("/api/health")
 async def health_check():
+    """Hangi sağlayıcıların yapılandırıldığını gösterir (anahtar değerleri döndürmez)."""
     return {
         "status": "online",
         "models_available": llm_manager.available_models(),
         "apis_available": {
+            "gemini": _env_configured("GOOGLE_API_KEY") or _env_configured("GOOGLE_API_KEYS"),
+            "finnhub": _env_configured("FINNHUB_API_KEY"),
+            "fred": _env_configured("FRED_API_KEY"),
+            "newsapi": _env_configured("NEWS_API_KEY"),
+            "telegram": _env_configured("TELEGRAM_BOT_TOKEN"),
+            "sec_edgar": True,
             "yfinance": True,
-            "fred": True,
-            "newsapi": False
-        }
+        },
     }
 
 
@@ -329,11 +354,12 @@ async def debate_endpoint(websocket: WebSocket):
     await websocket.accept()
     session = None
     queue = None
+    reader = None
     try:
         init_msg = await websocket.receive_json()
         session_id = str(init_msg.get("session_id") or uuid.uuid4())
         ticker = (init_msg.get("ticker") or "NVDA").upper().strip()
-        question = init_msg.get("question") or "Bu hisseyi alalım mı?"
+        question = str(init_msg.get("question") or "").strip()[:300] or "Bu hisseyi alalım mı?"
 
         session, created = await debate_sessions.get_or_create(
             session_id, user_id, ticker
@@ -346,6 +372,7 @@ async def debate_endpoint(websocket: WebSocket):
             debate_runner.start(session, question)
 
         snapshot, queue = await session.attach()
+        reader = asyncio.create_task(_read_interrupts(websocket, session))
         replayed = len(snapshot)
         for event in snapshot:
             await websocket.send_json(event)
@@ -373,5 +400,37 @@ async def debate_endpoint(websocket: WebSocket):
         except Exception:
             pass
     finally:
+        if reader is not None:
+            reader.cancel()
         if session is not None and queue is not None:
             session.detach(queue)
+
+
+_INTERRUPT_TARGETS = {"bull", "bear", "technical", "macro", "all"}
+
+
+async def _read_interrupts(websocket: WebSocket, session) -> None:
+    """Analiz sürerken istemciden gelen itirazları okur; moderatör ve sentez kullanır."""
+    try:
+        while True:
+            msg = await websocket.receive_json()
+            if not isinstance(msg, dict) or msg.get("type") != "interrupt":
+                continue
+            payload = msg.get("payload") or {}
+            target = str(payload.get("target") or "").lower()
+            text = str(payload.get("message") or "").strip()
+            if target not in _INTERRUPT_TARGETS or not text:
+                continue
+            if session.status != "running":
+                continue
+            item = session.add_interrupt(target, text)
+            await session.emit({
+                "type": "interrupt_ack",
+                "accepted": item is not None,
+                "target": target,
+                "message": item["message"] if item else text[:500],
+            })
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        return
+    except Exception as e:
+        print(f"Interrupt reader error: {redact(e)}")

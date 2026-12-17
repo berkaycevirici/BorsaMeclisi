@@ -25,7 +25,7 @@ const PHASE_NOTE: Record<string, string> = {
 export const DebateStage: React.FC = () => {
   const {
     status, agents, synthesis, error, clearError,
-    phase, round2, round2Agents, round2Status, contradictions, moderator, ticker,
+    phase, round2, round2Agents, round2Status, contradictions, moderator, ticker, userInterrupts,
   } = useDebateStore();
 
   const activeIndex = Math.max(0, PHASES.findIndex((p) => p.key === phase));
@@ -59,6 +59,19 @@ export const DebateStage: React.FC = () => {
           </h1>
         </div>
       </div>
+
+      {userInterrupts.length > 0 && (
+        <div className="bm-alert mb-6" role="status">
+          <p className="font-semibold mb-1">İtirazınız alındı — moderatör ve sentez raporu değerlendirecek.</p>
+          <ul className="space-y-0.5 text-[13px]">
+            {userInterrupts.map((i) => (
+              <li key={i.timestamp}>
+                <span className="bm-mono">{i.target}</span>: {i.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Aşama çubuğu — yalnızca gerçek backend fazından */}
       <ol className="bm-card mb-7 grid grid-cols-5 divide-x overflow-hidden" style={{ borderColor: "var(--bm-border)" }} aria-label="Analiz aşamaları">

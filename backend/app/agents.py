@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 
 from .state import DebateState, AgentArgument
@@ -36,47 +37,67 @@ async def gather_tool_data_async(tools, ticker, snapshot=None):
     results_list = await asyncio.gather(*tasks)
     return {name: res for name, res in results_list}
 
+_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+_STANCE_RE = re.compile(r'"stance"\s*:\s*"(bullish|bearish|neutral|mixed)"')
+_FIELD_RE = r'"{field}"\s*:\s*"((?:[^"\\]|\\.)*)"'
+
+
+def _load_json_lenient(text: str) -> dict | None:
+    """Modelin JSON'unu kod çiti, baş/son metin ve sondaki virgüllere rağmen yükler."""
+    text = text.strip()
+    if "```" in text:
+        fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+        if fenced:
+            text = fenced.group(1).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    candidate = text[start:end + 1]
+    for attempt in (candidate, _TRAILING_COMMA.sub(r"\1", candidate)):
+        try:
+            data = json.loads(attempt)
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+def _salvage_fields(text: str) -> dict:
+    """JSON tamamen bozuksa en azından tutum ve ana tezi kurtar."""
+    data = {}
+    m = _STANCE_RE.search(text)
+    if m:
+        data["stance"] = m.group(1)
+    for field in ("main_thesis", "time_horizon"):
+        m = re.search(_FIELD_RE.format(field=field), text)
+        if m:
+            data[field] = m.group(1).replace('\\"', '"')
+    return data
+
+
 def parse_agent_response(response, agent_name: str, round_num: int) -> AgentArgument:
     data = {}
-    if hasattr(response, "content") and response.content:
-        content = response.content.strip()
-        
-        # Split by metadata separator
+    content = (getattr(response, "content", "") or "").strip()
+    json_part = ""
+    if content:
         if "---METADATA---" in content:
-            parts = content.split("---METADATA---")
-            spoken_part = parts[0].strip()
-            json_part = parts[1].strip()
-            
-            # Try to parse JSON part
-            try:
-                # Clean potential markdown from JSON part
-                if "```json" in json_part:
-                    json_part = json_part.split("```json")[1].split("```")[0].strip()
-                elif "```" in json_part:
-                    json_part = json_part.split("```")[1].split("```")[0].strip()
-                
-                data = json.loads(json_part)
-                # Ensure spoken_text in data matches the spoken part if missing
-                if "spoken_text" not in data or not data["spoken_text"]:
-                    data["spoken_text"] = spoken_part
-            except Exception:
-                # Fallback: extract any JSON { } from the json_part
-                import re
-                json_match = re.search(r'({.*})', json_part, re.DOTALL)
-                if json_match:
-                    try:
-                        data = json.loads(json_match.group(1))
-                    except:
-                        data = {"spoken_text": spoken_part}
-                else:
-                    data = {"spoken_text": spoken_part}
+            spoken_part, json_part = content.split("---METADATA---", 1)
+            spoken_part = spoken_part.strip()
+            data = _load_json_lenient(json_part) or _salvage_fields(json_part)
+            if not data.get("spoken_text"):
+                data["spoken_text"] = spoken_part
         else:
-            # No separator found, try legacy parsing or treat as plain text
-            try:
-                data = json.loads(content)
-            except:
-                data = {"spoken_text": content}
-    
+            data = _load_json_lenient(content) or {"spoken_text": content}
+
+    if not data or not data.get("main_thesis"):
+        meta = getattr(response, "response_metadata", {}) or {}
+        logger.warning(
+            "agent_parse_incomplete agent=%s round=%s finish_reason=%s has_separator=%s "
+            "salvaged=%s json_head=%r",
+            agent_name, round_num, meta.get("finish_reason"),
+            "---METADATA---" in content, sorted(k for k in data if k != "spoken_text"),
+            json_part.strip()[:300],
+        )
     if not data:
         return AgentArgument(
             agent_name=agent_name,
@@ -157,14 +178,25 @@ async def create_agent_prompt(agent_name, prompt_template, tools, temperature, s
                 " — bu alanlar hakkında kesin iddia kurma."
             )
             
+    question_note = ""
+    if state.get("user_question"):
+        question_note = (
+            "Kullanıcının sorusu analizin odağıdır: time_horizon alanını ve argümanının "
+            "vurgusunu sorudaki zaman ufkuna göre seç; soruya doğrudan yanıt ver."
+        )
+
     user_message = f"""
     Hisse Senedi: {state['ticker']}
     Soru: {state.get('user_question', '')}
+    {question_note}
     Round: {state['current_round']}
     {tool_context}
     {history_context}
     {user_context}
     Argümanını verilerle destekle. Önce doğal Türkçe konuşmanı yaz (max 200 kelime), ardından tam olarak ---METADATA--- yaz ve altına JSON ekle.
+    KURAL: Yukarıdaki verilerde ve haber başlıklarında geçmeyen şirket, kişi, olay ya da
+    tarihsel kıyaslama (ör. başka şirketlerin skandalları) UYDURMA. Değeri null/eksik olan
+    alanları "null geldi" diye anma; yalnızca "bu metrik için veri yok" de.
     """
     
     messages = [
@@ -218,7 +250,7 @@ async def _run_agent(agent: str, system_prompt: str, tools, temperature: float,
     try:
         response = await llm_manager.ainvoke(
             messages, temperature=temperature, streaming=True,
-            config=config, tag=agent, max_output_tokens=1800,
+            config=config, tag=agent, max_output_tokens=3000,
         )
     except Exception as exc:  # ajan izolasyonu — graph devam eder
         logger.error("agent_failed agent=%s: %s", agent, redact(exc))
@@ -255,12 +287,11 @@ def _extract_json(response) -> dict:
     content = getattr(response, "content", "") or ""
     if "---METADATA---" not in content:
         raise ValueError("round2: ---METADATA--- ayırıcısı yok")
-    part = content.split("---METADATA---", 1)[1].strip()
-    if "```json" in part:
-        part = part.split("```json", 1)[1].split("```")[0]
-    elif "```" in part:
-        part = part.split("```", 1)[1].split("```")[0]
-    return json.loads(part.strip())
+    part = content.split("---METADATA---", 1)[1]
+    data = _load_json_lenient(part)
+    if data is None:
+        raise ValueError("round2: JSON ayrıştırılamadı")
+    return data
 
 
 async def run_round2_agent(agent_name: str, state: DebateState,
@@ -305,7 +336,8 @@ async def run_round2_agent(agent_name: str, state: DebateState,
 
     user_message = (
         f"Hisse Senedi: {state['ticker']}\n"
-        f"Soru: {state.get('user_question', '')}\n\n"
+        f"Soru: {state.get('user_question', '')}\n"
+        "(Yanıtında kullanıcının sorusunu ve zaman ufkunu gözet.)\n\n"
         "SENİN İLK TUR POZİSYONUN:\n"
         + json.dumps({
             "stance": (own or {}).get("stance"),
@@ -329,7 +361,7 @@ async def run_round2_agent(agent_name: str, state: DebateState,
     ]
     response = await llm_manager.ainvoke(
         messages, temperature=temperature, streaming=False,
-        config=config, tag=f"round2_{agent_name}", max_output_tokens=1500,
+        config=config, tag=f"round2_{agent_name}", max_output_tokens=2500,
     )
 
     data = _extract_json(response)

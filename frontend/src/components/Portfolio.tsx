@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePortfolioStore } from "../store/portfolioStore";
 import { useDebateSocket } from "../hooks/useDebateSocket";
@@ -6,6 +7,12 @@ import { useDebateStore } from "../store/debateStore";
 
 import { API_BASE as API } from "../config";
 const QUICK = ["NVDA", "AAPL", "MSFT", "TSLA", "AMZN"];
+
+interface QuickResult {
+  verdict?: string;
+  score?: number;
+  signals?: string[];
+}
 
 interface Quote {
   c?: number | null;
@@ -23,14 +30,14 @@ export const Portfolio: React.FC = () => {
   const [price, setPrice]       = useState("");
   const [currency, setCurrency] = useState<"USD" | "TRY">("USD");
   const [quotes, setQuotes]     = useState<Record<string, Quote>>({});
-  const [quickRes, setQuickRes] = useState<Record<string, any>>({});
+  const [quickRes, setQuickRes] = useState<Record<string, QuickResult>>({});
 
   const { items, loading, fetch, add, remove } = usePortfolioStore();
   const { sendDebateStart } = useDebateSocket();
   const { status } = useDebateStore();
 
   // Fetch list when panel opens
-  useEffect(() => { if (open) fetch(); }, [open]);
+  useEffect(() => { if (open) fetch(); }, [open, fetch]);
 
   // Refresh live quotes every 15 s
   useEffect(() => {
@@ -48,7 +55,7 @@ export const Portfolio: React.FC = () => {
     refresh();
     const id = setInterval(refresh, 15000);
     return () => clearInterval(id);
-  }, [open, items.length]);
+  }, [open, items]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,26 +80,27 @@ export const Portfolio: React.FC = () => {
     return sum + val;
   }, 0);
 
-  const verdictColor = (v: string) =>
-    v === "AL" ? "text-green-600 bg-green-50 border-green-200" :
-    v === "SAT" ? "text-red-600 bg-red-50 border-red-200" :
-    "text-yellow-600 bg-yellow-50 border-yellow-200";
+  const verdictColor = (v?: string) =>
+    v === "AL" ? "text-[var(--bm-gain)] bg-[var(--bm-gain-soft)] border-[var(--bm-gain)]" :
+    v === "SAT" ? "text-[var(--bm-loss)] bg-[var(--bm-loss-soft)] border-[var(--bm-loss)]" :
+    "text-[var(--bm-warn)] bg-[var(--bm-warn-soft)] border-[var(--bm-warn)]";
 
   return (
     <>
       <button
         onClick={() => setOpen(true)}
-        className="relative flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50 shadow-sm transition-all shrink-0"
+        className="relative flex items-center gap-1.5 px-3 py-2 bg-[var(--bm-surface)] border border-[var(--bm-border)] rounded-xl text-sm font-bold text-[var(--bm-text-muted)] hover:bg-[var(--bm-surface-3)] shadow-sm transition-all shrink-0"
       >
         <span>💼</span>
         <span className="hidden sm:block">Portföy</span>
         {items.length > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-blue-600 text-white text-[10px] rounded-full flex items-center justify-center font-black">
+          <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-[var(--bm-accent)] text-[var(--bm-on-accent)] text-[10px] rounded-full flex items-center justify-center font-black">
             {items.length}
           </span>
         )}
       </button>
 
+      {createPortal(
       <AnimatePresence>
         {open && (
           <>
@@ -104,23 +112,23 @@ export const Portfolio: React.FC = () => {
             <motion.div
               initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              className="fixed right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl z-50 flex flex-col overflow-hidden"
+              className="fixed right-0 top-0 h-full w-full max-w-md bg-[var(--bm-surface)] shadow-2xl z-50 flex flex-col overflow-hidden"
             >
               {/* Header */}
-              <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+              <div className="p-4 border-b border-[var(--bm-border)] flex items-center justify-between bg-[var(--bm-surface-2)]">
                 <div>
-                  <h2 className="text-lg font-black text-gray-900">💼 Portföyüm</h2>
+                  <h2 className="text-lg font-black text-[var(--bm-text)]">💼 Portföyüm</h2>
                   {totalValue > 0 && (
-                    <p className="text-xs text-gray-500 font-medium">
-                      Toplam: <span className="font-black text-gray-800">${totalValue.toLocaleString("tr-TR", { maximumFractionDigits: 0 })}</span>
+                    <p className="text-xs text-[var(--bm-text-muted)] font-medium">
+                      Toplam: <span className="font-black text-[var(--bm-text)]">${totalValue.toLocaleString("tr-TR", { maximumFractionDigits: 0 })}</span>
                     </p>
                   )}
                 </div>
-                <button onClick={() => setOpen(false)} className="text-gray-400 hover:text-gray-700 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-200">✕</button>
+                <button onClick={() => setOpen(false)} className="text-[var(--bm-text-faint)] hover:text-[var(--bm-text)] text-xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--bm-surface-3)]">✕</button>
               </div>
 
               {/* Add form */}
-              <div className="p-4 border-b border-gray-100">
+              <div className="p-4 border-b border-[var(--bm-border)]">
                 <form onSubmit={handleAdd} className="space-y-2">
                   <div className="flex gap-2">
                     <input
@@ -128,13 +136,13 @@ export const Portfolio: React.FC = () => {
                       onChange={e => setTicker(e.target.value.toUpperCase())}
                       placeholder="AAPL, NVDA..."
                       maxLength={12}
-                      className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm font-bold uppercase focus:ring-2 focus:ring-blue-500 outline-none"
+                      className="flex-1 px-3 py-2 border border-[var(--bm-border)] rounded-lg text-sm font-bold uppercase focus:ring-2 focus:ring-[var(--bm-focus)] outline-none"
                       required
                     />
                     <select
                       value={currency}
                       onChange={e => setCurrency(e.target.value as "USD" | "TRY")}
-                      className="px-2 py-2 border border-gray-200 rounded-lg text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                      className="px-2 py-2 border border-[var(--bm-border)] rounded-lg text-xs font-bold bg-[var(--bm-surface)] focus:ring-2 focus:ring-[var(--bm-focus)] outline-none"
                     >
                       <option value="USD">USD</option>
                       <option value="TRY">TRY</option>
@@ -146,16 +154,16 @@ export const Portfolio: React.FC = () => {
                       onChange={e => setQty(e.target.value)}
                       placeholder="Lot/Adet"
                       type="number" min="0" step="any"
-                      className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      className="flex-1 px-3 py-2 border border-[var(--bm-border)] rounded-lg text-sm focus:ring-2 focus:ring-[var(--bm-focus)] outline-none"
                     />
                     <input
                       value={price}
                       onChange={e => setPrice(e.target.value)}
                       placeholder="Ort. Fiyat"
                       type="number" min="0" step="any"
-                      className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      className="flex-1 px-3 py-2 border border-[var(--bm-border)] rounded-lg text-sm focus:ring-2 focus:ring-[var(--bm-focus)] outline-none"
                     />
-                    <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 whitespace-nowrap">
+                    <button type="submit" className="px-4 py-2 bg-[var(--bm-accent)] text-[var(--bm-on-accent)] rounded-lg text-sm font-bold hover:bg-[var(--bm-accent-strong)] whitespace-nowrap">
                       + Ekle
                     </button>
                   </div>
@@ -174,11 +182,11 @@ export const Portfolio: React.FC = () => {
 
               {/* List */}
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {loading && <p className="text-sm text-gray-400 text-center py-8">Yükleniyor...</p>}
+                {loading && <p className="text-sm text-[var(--bm-text-faint)] text-center py-8">Yükleniyor...</p>}
                 {!loading && items.length === 0 && (
                   <div className="text-center py-16">
                     <p className="text-4xl mb-3">📭</p>
-                    <p className="text-sm text-gray-400 font-medium">Portföy boş.<br/>Hisse ekleyerek başlayın.</p>
+                    <p className="text-sm text-[var(--bm-text-faint)] font-medium">Portföy boş.<br/>Hisse ekleyerek başlayın.</p>
                   </div>
                 )}
                 {items.map(item => {
@@ -195,13 +203,13 @@ export const Portfolio: React.FC = () => {
 
                   return (
                     <motion.div key={item.ticker} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-                      className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-3">
+                      className="bg-[var(--bm-surface)] border border-[var(--bm-border)] rounded-2xl p-4 shadow-sm space-y-3">
 
                       {/* Row 1: ticker + price */}
                       <div className="flex items-start justify-between">
                         <div>
-                          <p className="font-black text-gray-900">{item.ticker}</p>
-                          <p className="text-xs text-gray-400">
+                          <p className="font-black text-[var(--bm-text)]">{item.ticker}</p>
+                          <p className="text-xs text-[var(--bm-text-faint)]">
                             {item.quantity > 0 ? `${item.quantity} lot` : ""}
                             {item.avg_price > 0 ? ` · Maliyet: ${item.avg_price.toFixed(2)} ${item.currency}` : ""}
                           </p>
@@ -209,33 +217,33 @@ export const Portfolio: React.FC = () => {
                         <div className="text-right">
                           {displayPrice > 0 ? (
                             <>
-                              <p className="font-black text-gray-900">{displayPrice.toFixed(2)} <span className="text-xs text-gray-400">{item.currency}</span></p>
+                              <p className="font-black text-[var(--bm-text)]">{displayPrice.toFixed(2)} <span className="text-xs text-[var(--bm-text-faint)]">{item.currency}</span></p>
                               {isFallback ? (
                                 <p className="text-xs font-bold text-amber-600">
                                   kapanış{q?.as_of ? ` · ${q.as_of}` : ""}
                                 </p>
                               ) : (
-                                <p className={`text-xs font-bold ${change >= 0 ? "text-green-600" : "text-red-600"}`}>
+                                <p className={`text-xs font-bold ${change >= 0 ? "text-[var(--bm-gain)]" : "text-[var(--bm-loss)]"}`}>
                                   {change >= 0 ? "▲" : "▼"} {Math.abs(change).toFixed(2)}%
                                 </p>
                               )}
                             </>
                           ) : (
-                            <p className="text-xs text-gray-300">—</p>
+                            <p className="text-xs text-[var(--bm-text-faint)]">—</p>
                           )}
                         </div>
                       </div>
 
                       {/* Row 2: P&L */}
                       {value > 0 && (
-                        <div className="flex gap-3 bg-gray-50 rounded-xl p-2.5">
+                        <div className="flex gap-3 bg-[var(--bm-surface-2)] rounded-xl p-2.5">
                           <div className="flex-1 text-center">
-                            <p className="text-xs text-gray-400">Değer</p>
-                            <p className="text-sm font-black text-gray-800">${value.toFixed(0)}</p>
+                            <p className="text-xs text-[var(--bm-text-faint)]">Değer</p>
+                            <p className="text-sm font-black text-[var(--bm-text)]">${value.toFixed(0)}</p>
                           </div>
                           <div className="flex-1 text-center">
-                            <p className="text-xs text-gray-400">K/Z</p>
-                            <p className={`text-sm font-black ${pnl >= 0 ? "text-green-600" : "text-red-600"}`}>
+                            <p className="text-xs text-[var(--bm-text-faint)]">K/Z</p>
+                            <p className={`text-sm font-black ${pnl >= 0 ? "text-[var(--bm-gain)]" : "text-[var(--bm-loss)]"}`}>
                               {pnl >= 0 ? "+" : ""}{pnl.toFixed(0)} ({pnlPct.toFixed(1)}%)
                             </p>
                           </div>
@@ -246,7 +254,7 @@ export const Portfolio: React.FC = () => {
                       {qr && (
                         <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold ${verdictColor(qr.verdict)}`}>
                           <span className="font-black">{qr.verdict}</span>
-                          <span className="text-gray-400">·</span>
+                          <span className="text-[var(--bm-text-faint)]">·</span>
                           <span className="font-normal truncate">{qr.signals?.[0] || ""}</span>
                         </div>
                       )}
@@ -259,11 +267,11 @@ export const Portfolio: React.FC = () => {
                         </button>
                         <button onClick={() => { setOpen(false); sendDebateStart(item.ticker); }}
                           disabled={status === "debating" || status === "connecting"}
-                          className="flex-1 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 disabled:opacity-40">
+                          className="flex-1 py-1.5 bg-[var(--bm-accent)] text-[var(--bm-on-accent)] text-xs font-bold rounded-lg hover:bg-[var(--bm-accent-strong)] disabled:opacity-40">
                           🤖 Tartışma
                         </button>
                         <button onClick={() => remove(item.ticker)}
-                          className="px-3 py-1.5 text-red-400 hover:text-red-600 text-xs font-bold hover:bg-red-50 rounded-lg">
+                          className="px-3 py-1.5 text-[var(--bm-loss)] hover:text-[var(--bm-loss)] text-xs font-bold hover:bg-[var(--bm-loss-soft)] rounded-lg">
                           ✕
                         </button>
                       </div>
@@ -274,7 +282,9 @@ export const Portfolio: React.FC = () => {
             </motion.div>
           </>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </>
   );
 };

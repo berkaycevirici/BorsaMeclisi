@@ -112,6 +112,9 @@ export interface FilingItem {
 
 export interface Synthesis {
   verdict: "BUY" | "HOLD" | "SELL" | "WAIT";
+  user_interrupts?: Array<{ target: string; message: string }>;
+  user_objections_response?: string;
+  synthesis_fallback?: boolean;
   data_quality?: DataQuality;
   financial_metrics?: {
     free_cash_flow?: number | null;

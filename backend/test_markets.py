@@ -167,8 +167,11 @@ def test_detection_cache():
     cache_utils._cache.clear()
     calls["n"] = 0
 
-    def empty_get(*a, **k):
-        calls["n"] += 1
+    def empty_get(url, *a, **k):
+        # Yalnızca arama isteklerini say; boş aramadan sonra chart yedeği de
+        # sorgulanır (o da boş döner), ikinci çağrı tamamen cache'ten gelmeli.
+        if "search" in url:
+            calls["n"] += 1
         return _FakeResp({"quotes": []})
 
     markets.requests.get = empty_get

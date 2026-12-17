@@ -234,9 +234,39 @@ async def handle_telegram_update(update: dict):
         return
     ticker = ms.symbol
 
+    wait = _rate_limit_wait(chat_id)
+    if wait:
+        await asyncio.to_thread(
+            send_to_telegram, chat_id,
+            f"⏳ Çok sık istek\\. Yeni analiz için {wait} sn bekleyin\\.")
+        return
+    if len(_running_chats) >= _MAX_CONCURRENT_BOT_DEBATES:
+        await asyncio.to_thread(
+            send_to_telegram, chat_id,
+            "⏳ Şu an başka analizler sürüyor\\. Biraz sonra tekrar deneyin\\.")
+        return
+
+    _last_request[chat_id] = time.monotonic()
+    _running_chats.add(chat_id)
     await asyncio.to_thread(send_to_telegram, chat_id,
         f"🔍 *{ticker}* analizi başlatıldı…\n_Ajanlar tartışıyor, 2–3 dk sürer\\._")
-    asyncio.create_task(run_debate_and_respond(ticker, chat_id))
+    task = asyncio.create_task(run_debate_and_respond(ticker, chat_id))
+    task.add_done_callback(lambda _t: _running_chats.discard(chat_id))
+
+
+# Kota koruması: aynı sohbetten 2 dk'da bir analiz, aynı anda en fazla 2 analiz.
+_BOT_COOLDOWN_SEC = 120
+_MAX_CONCURRENT_BOT_DEBATES = 2
+_last_request: dict[str, float] = {}
+_running_chats: set[str] = set()
+
+
+def _rate_limit_wait(chat_id: str) -> int:
+    last = _last_request.get(chat_id)
+    if last is None:
+        return 0
+    remaining = _BOT_COOLDOWN_SEC - (time.monotonic() - last)
+    return int(remaining) + 1 if remaining > 0 else 0
 
 
 # ── polling loop — non-blocking ───────────────────────────────────────────────
@@ -257,28 +287,83 @@ def _delete_webhook(token: str):
     try:
         _requests.post(
             f"https://api.telegram.org/bot{token}/deleteWebhook",
-            json={"drop_pending_updates": True}, timeout=5,
+            json={"drop_pending_updates": False}, timeout=5,
         )
     except Exception:
         pass
 
 
+_OFFSET_META_KEY = "tg_update_offset"
+
+
+def _load_offset() -> int | None:
+    try:
+        row = telegram_links.TelegramMeta.get_or_none(
+            telegram_links.TelegramMeta.key == _OFFSET_META_KEY
+        )
+        return int(row.value) if row else None
+    except Exception:
+        return None
+
+
+def _save_offset(offset: int) -> None:
+    try:
+        telegram_links.TelegramMeta.replace(
+            key=_OFFSET_META_KEY, value=str(offset)
+        ).execute()
+    except Exception as e:
+        logger.warning("Telegram offset kaydedilemedi: %s", redact(e))
+
+
+def _prime_offset(token: str) -> int | None:
+    """İlk çalıştırmada eski bekleyen mesajları atlar; offset'i son mesajdan başlatır."""
+    try:
+        r = _requests.get(
+            f"https://api.telegram.org/bot{token}/getUpdates",
+            params={"offset": -1, "timeout": 0, "limit": 1}, timeout=10,
+        )
+        data = r.json()
+        if data.get("ok") and data.get("result"):
+            return data["result"][-1]["update_id"] + 1
+    except Exception:
+        pass
+    return None
+
+
 async def start_polling():
-    if not TELEGRAM_TOKEN:
+    if not TELEGRAM_TOKEN or TELEGRAM_TOKEN.startswith("your_"):
         logger.warning("TELEGRAM_BOT_TOKEN ayarlı değil — bot başlatılmadı.")
         return
 
     await asyncio.to_thread(_delete_webhook, TELEGRAM_TOKEN)
-    logger.info("Telegram bot polling başlatıldı.")
+    offset = await asyncio.to_thread(_load_offset)
+    if offset is None:
+        offset = await asyncio.to_thread(_prime_offset, TELEGRAM_TOKEN)
+        if offset is not None:
+            await asyncio.to_thread(_save_offset, offset)
+    logger.info("Telegram bot polling başlatıldı (offset=%s).", offset)
 
-    offset = None
+    backoff = 2
     while True:
         try:
             data = await asyncio.to_thread(_get_updates, TELEGRAM_TOKEN, offset)
             if data.get("ok"):
-                for upd in data.get("result", []):
+                backoff = 2
+                result = data.get("result", [])
+                for upd in result:
                     offset = upd["update_id"] + 1
                     asyncio.create_task(handle_telegram_update(upd))
+                if result:
+                    await asyncio.to_thread(_save_offset, offset)
+            else:
+                desc = str(data.get("description") or "bilinmeyen hata")
+                retry_after = (data.get("parameters") or {}).get("retry_after")
+                logger.error("Telegram getUpdates ok=false: %s", redact(desc))
+                await asyncio.sleep(min(retry_after or backoff, 60))
+                backoff = min(backoff * 2, 60)
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error("Telegram polling error: %s", redact(e))
-            await asyncio.sleep(5)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60)

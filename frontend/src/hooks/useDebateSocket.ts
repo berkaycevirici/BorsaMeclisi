@@ -14,6 +14,8 @@ let _reconnectAttempts = 0;
 let _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dispatchMessage(raw: string) {
+  // Sunucu olaylarının alanları türe göre değişir (bkz. debate_runner.py)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let msg: Record<string, any>;
   try {
     msg = JSON.parse(raw);
@@ -48,6 +50,9 @@ function dispatchMessage(raw: string) {
       break;
     case "round2_complete":
       s.setRound2(msg.responses ?? [], msg.agents ?? [], msg.status ?? "skipped", msg.errors ?? []);
+      break;
+    case "interrupt_ack":
+      if (msg.accepted) s.sendInterrupt(msg.target, msg.message);
       break;
     case "synthesis":
       s.setSynthesis(msg.data);

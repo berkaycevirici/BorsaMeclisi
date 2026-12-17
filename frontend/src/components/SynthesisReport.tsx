@@ -253,7 +253,7 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
 
       {/* Ajan görüşleri */}
       {views.length > 0 && (
-        <Section title="Ajan görüşleri">
+        <Section title="İlk tur ajan görüşleri">
           <div className="grid gap-4 md:grid-cols-2">
             {views.map((v) => (
               <div key={v.label} className="bm-card-flat p-4" style={{ borderLeft: `3px solid ${v.tone}` }}>
@@ -296,6 +296,25 @@ export const SynthesisReport: React.FC<Props> = ({ data }) => {
               </tbody>
             </table>
           </div>
+        </Section>
+      )}
+
+      {data.synthesis_fallback && (
+        <div className="bm-alert mb-7">
+          Sentez modeli yanıt vermedi; bu rapor ajan çıktılarından otomatik derlendi.
+        </div>
+      )}
+
+      {(data.user_interrupts || []).length > 0 && (
+        <Section title="Kullanıcı itirazları">
+          <ul className="space-y-1.5 mb-3 text-[13.5px]">
+            {(data.user_interrupts || []).map((i, idx) => (
+              <li key={idx}><span className="bm-mono">{i.target}</span>: {i.message}</li>
+            ))}
+          </ul>
+          {data.user_objections_response && (
+            <p className="text-[14px] leading-relaxed">{data.user_objections_response}</p>
+          )}
         </Section>
       )}
 

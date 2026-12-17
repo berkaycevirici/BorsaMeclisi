@@ -154,12 +154,54 @@ def _query_detection(raw: str) -> Detection:
         return Detection(provider_error=True)
 
 
+_YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+
+
+def _chart_detection(raw: str) -> Optional[Detection]:
+    """Arama boş dönerse ikinci kaynak: Yahoo chart meta'sındaki borsa kodu.
+
+    Yahoo search ara sıra boş liste döndürüyor; bu durumda geçerli bir sembol
+    'tanınmadı' diye reddedilmesin. NASDAQ ve .IS denemesi yapılır.
+    """
+    markets: set[str] = set()
+    for sym in (raw.upper(), raw.upper() + BIST_SUFFIX):
+        try:
+            r = requests.get(
+                _YAHOO_CHART.format(symbol=sym),
+                params={"range": "1d", "interval": "1d"},
+                headers={"User-Agent": _UA},
+                timeout=5,
+            )
+            result = (r.json().get("chart") or {}).get("result") or []
+        except Exception as e:
+            logger.warning("market_chart_detect_failed symbol=%s err=%s", sym, e)
+            continue
+        if not result:
+            continue
+        meta = result[0].get("meta") or {}
+        if (meta.get("instrumentType") or "").upper() == "CRYPTOCURRENCY":
+            continue
+        ex = (meta.get("exchangeName") or "").upper()
+        if ex in _BIST_EXCHANGES:
+            markets.add(BIST)
+        elif ex in _NASDAQ_EXCHANGES:
+            markets.add(NASDAQ)
+    if not markets:
+        return None
+    return Detection(markets=frozenset(markets), crypto=False, provider_error=False, found=True)
+
+
 def _detect_market(raw: str) -> Detection:
     """Yahoo araması ile piyasa tespiti (cache'li)."""
     key = f"_market_detect_{raw.upper()}"
     if cache_utils.has(key):
         return cache_utils.get(key)
     det = _query_detection(raw)
+    if not det.found and not det.provider_error:
+        fallback = _chart_detection(raw)
+        if fallback is not None:
+            logger.info("market_detect_chart_fallback symbol=%s markets=%s", raw, sorted(fallback.markets))
+            det = fallback
     if not det.provider_error:
         cache_utils.set(key, det, ttl=_TTL_FOUND if det.found else _TTL_NOT_FOUND)
     return det

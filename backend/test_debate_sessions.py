@@ -1,8 +1,16 @@
 """Oturum deposu ve bağlantıdan bağımsız akış testleri (ağ/LLM yok)."""
 
 import asyncio
+import atexit
+import os
+import pathlib
 
-from app import debate_sessions, debate_runner
+# Gerçek borsa.db'ye dokunmamak için geçici veritabanı
+DB_FILE = "test_debate_sessions.db"
+os.environ["DATABASE_URL"] = f"sqlite:///./{DB_FILE}"
+atexit.register(lambda: pathlib.Path(DB_FILE).unlink(missing_ok=True))
+
+from app import debate_sessions, debate_runner  # noqa: E402
 
 
 def test_emit_replay_and_completion():

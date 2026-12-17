@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type FC } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { DebateHeader } from './components/DebateHeader';
 import { DebateStage } from './components/DebateStage';
 import { useDebateStore } from './store/debateStore';

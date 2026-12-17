@@ -140,11 +140,11 @@ def _profile_tool_outputs(profile: dict) -> dict:
     sector = profile.get("sector", "Unknown")
     return {
         "get_growth_metrics": {
-            "revenue_growth_yoy": profile.get("revenueGrowth", 0),
-            "earnings_growth_yoy": profile.get("earningsGrowth", 0),
-            "gross_margin": profile.get("grossMargins", 0),
-            "operating_margin": profile.get("operatingMargins", 0),
-            "roe": profile.get("returnOnEquity", 0),
+            "revenue_growth_yoy": profile.get("revenueGrowth"),
+            "earnings_growth_yoy": profile.get("earningsGrowth"),
+            "gross_margin": profile.get("grossMargins"),
+            "operating_margin": profile.get("operatingMargins"),
+            "roe": profile.get("returnOnEquity"),
         },
         "get_analyst_consensus": {
             "target_price": profile.get("targetMeanPrice"),
@@ -152,7 +152,7 @@ def _profile_tool_outputs(profile: dict) -> dict:
             "recommendation_key": profile.get("recommendationKey", "none"),
         },
         "get_balance_sheet_risks": {
-            "debt_to_equity": profile.get("debtToEquity"),
+            "debt_to_equity_pct": profile.get("debtToEquity"),  # yüzde: 5.4 = %5.4 (0.054x)
             "current_ratio": profile.get("currentRatio"),
             "quick_ratio": profile.get("quickRatio"),
             "free_cash_flow": profile.get("freeCashflow"),

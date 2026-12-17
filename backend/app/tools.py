@@ -99,11 +99,11 @@ def _yf_quote_summary(ticker: str) -> dict:
         return {
             "symbol": ticker, "shortName": ap.get("longName", ticker),
             "quoteType": "EQUITY", "regularMarketPrice": raw(fd.get("currentPrice")),
-            "revenueGrowth": raw(fd.get("revenueGrowth")) or 0,
-            "earningsGrowth": raw(fd.get("earningsGrowth")) or 0,
-            "grossMargins": raw(fd.get("grossMargins")) or 0,
-            "operatingMargins": raw(fd.get("operatingMargins")) or 0,
-            "returnOnEquity": raw(fd.get("returnOnEquity")) or 0,
+            "revenueGrowth": raw(fd.get("revenueGrowth")),
+            "earningsGrowth": raw(fd.get("earningsGrowth")),
+            "grossMargins": raw(fd.get("grossMargins")),
+            "operatingMargins": raw(fd.get("operatingMargins")),
+            "returnOnEquity": raw(fd.get("returnOnEquity")),
             "targetMeanPrice": raw(fd.get("targetMeanPrice")),
             "numberOfAnalystOpinions": raw(fd.get("numberOfAnalystOpinions")) or 0,
             "recommendationKey": rec_key,
@@ -137,6 +137,15 @@ def _safe_fh(path: str, params: dict, errors: list | None = None) -> dict | list
         if errors is not None:
             errors.append(redact(f"{path}:{e}"))
         return {}
+
+
+def _pct(v):
+    """Finnhub yüzde verir (18.5); katman kesir bekler (0.185). Eksik → None."""
+    return None if v is None else float(v) / 100
+
+
+def _ratio_to_pct(v):
+    return None if v is None else float(v) * 100
 
 
 def fh_info(ticker: str, market: str | None = None, errors: list | None = None) -> dict:
@@ -192,11 +201,11 @@ def fh_info(ticker: str, market: str | None = None, errors: list | None = None) 
         "quoteType": "EQUITY" if profile.get("ticker") else "",
         "regularMarketPrice": quote.get("c") if isinstance(quote, dict) else None,
         # Growth
-        "revenueGrowth": metrics.get("revenueGrowthTTMYoy", 0),
-        "earningsGrowth": metrics.get("epsGrowthTTMYoy", 0),
-        "grossMargins": metrics.get("grossMarginTTM", 0),
-        "operatingMargins": metrics.get("operatingMarginTTM", 0),
-        "returnOnEquity": metrics.get("roeTTM", 0),
+        "revenueGrowth": _pct(metrics.get("revenueGrowthTTMYoy")),
+        "earningsGrowth": _pct(metrics.get("epsGrowthTTMYoy")),
+        "grossMargins": _pct(metrics.get("grossMarginTTM")),
+        "operatingMargins": _pct(metrics.get("operatingMarginTTM")),
+        "returnOnEquity": _pct(metrics.get("roeTTM")),
         # Analyst
         "targetMeanPrice": pt.get("targetMean") if isinstance(pt, dict) else None,
         "numberOfAnalystOpinions": num_analysts,
@@ -205,14 +214,15 @@ def fh_info(ticker: str, market: str | None = None, errors: list | None = None) 
         "trailingPE": metrics.get("peTTM"),
         "priceToBook": metrics.get("pbAnnual"),
         "priceToSalesTrailing12Months": metrics.get("psTTM"),
-        "dividendYield": metrics.get("dividendYieldIndicatedAnnual"),
+        "dividendYield": _pct(metrics.get("dividendYieldIndicatedAnnual")),
         # Sector / profile
         "sector": profile.get("finnhubIndustry", "Unknown"),
         "industry": profile.get("finnhubIndustry", "Unknown"),
         "beta": metrics.get("beta", 1.0),
         "marketCap": (profile.get("marketCapitalization") or 0) * 1e6,
         # Balance sheet
-        "debtToEquity": metrics.get("totalDebtToEquityAnnual"),
+        # Finnhub oran verir (0.05); Yahoo ile aynı birim için yüzdeye çevrilir (5.0)
+        "debtToEquity": _ratio_to_pct(metrics.get("totalDebt/totalEquityAnnual")),
         "currentRatio": metrics.get("currentRatioAnnual"),
         "quickRatio": metrics.get("quickRatioAnnual"),
         "freeCashflow": (metrics.get("freeCashFlowTTM") or 0) * 1e6,
@@ -262,7 +272,28 @@ def quote_for_market(ticker: str, market: str | None = None) -> dict:
             "source": "yfinance-history" if last_close is not None else None,
             "as_of": as_of,
         }
-    data = fh_get("/quote", {"symbol": ticker})
+    try:
+        data = fh_get("/quote", {"symbol": ticker})
+    except Exception as e:
+        # Finnhub yetkisiz/erişilemez — 500 yerine son kapanışa düş
+        logger.warning("finnhub_quote_failed ticker=%s err=%s", ticker, type(e).__name__)
+        last_close = None
+        as_of = None
+        try:
+            df = fh_history(ticker, "3mo")
+            if df is not None and not df.empty:
+                last_close = float(df["Close"].iloc[-1])
+                as_of = str(df.index[-1].date())
+        except Exception:
+            last_close = None
+        return {
+            "c": None, "h": None, "l": None, "o": None, "pc": None,
+            "symbol": ticker, "market": markets.NASDAQ,
+            "last_close": last_close,
+            "is_fallback": last_close is not None,
+            "source": "yfinance-history" if last_close is not None else None,
+            "as_of": as_of,
+        }
     if isinstance(data, dict):
         data.setdefault("market", markets.NASDAQ)
         data.setdefault("last_close", None)
@@ -365,11 +396,11 @@ def get_growth_metrics(ticker: str) -> dict:
     try:
         info = fh_info(ticker)
         result = {
-            "revenue_growth_yoy": info.get("revenueGrowth", 0),
-            "earnings_growth_yoy": info.get("earningsGrowth", 0),
-            "gross_margin": info.get("grossMargins", 0),
-            "operating_margin": info.get("operatingMargins", 0),
-            "roe": info.get("returnOnEquity", 0),
+            "revenue_growth_yoy": info.get("revenueGrowth"),
+            "earnings_growth_yoy": info.get("earningsGrowth"),
+            "gross_margin": info.get("grossMargins"),
+            "operating_margin": info.get("operatingMargins"),
+            "roe": info.get("returnOnEquity"),
         }
     except Exception as e:
         result = {"error": str(e)}
@@ -421,7 +452,7 @@ def get_balance_sheet_risks(ticker: str) -> dict:
     try:
         info = fh_info(ticker)
         result = {
-            "debt_to_equity": info.get("debtToEquity"),
+            "debt_to_equity_pct": info.get("debtToEquity"),  # yüzde: 5.4 = %5.4 (0.054x)
             "current_ratio": info.get("currentRatio"),
             "quick_ratio": info.get("quickRatio"),
             "free_cash_flow": info.get("freeCashflow"),

@@ -7,7 +7,7 @@ const browserHost =
 const browserProtocol =
   typeof window !== "undefined" ? window.location.protocol : "http:";
 
-const env = (import.meta as any).env ?? {};
+const env = import.meta.env;
 
 export const API_BASE: string =
   env.VITE_API_BASE || `${browserProtocol}//${browserHost}:8000`;

@@ -34,9 +34,53 @@ from .tools import fh_info
 from . import markets
 from .agents import run_round2_agent
 from .redact import redact
+from . import debate_sessions
+
+
+def _user_interrupts(state: DebateState) -> list:
+    """Analiz sırasında kullanıcının ajanlara yönelttiği itirazlar (web oturumu)."""
+    session = debate_sessions.get(state.get("session_id") or "")
+    return list(session.interrupts) if session else []
+
+
+def _interrupts_prompt(interrupts: list) -> str:
+    if not interrupts:
+        return ""
+    lines = "\n".join(f"- [{i['target']}] {i['message']}" for i in interrupts)
+    return (
+        "\n\nKULLANICI İTİRAZLARI (analiz sırasında yazıldı; ilgili ajanın iddiasıyla "
+        "karşılaştır, veriyle destekleniyorsa dikkate al, desteklenmiyorsa nedenini söyle):\n"
+        + lines + "\n"
+    )
 
 ROUND2_ORDER = ["bull", "bear", "technical", "macro"]
 VALID_AGENTS = set(ROUND2_ORDER)
+
+_VALID_VERDICTS = {"BUY", "HOLD", "SELL", "WAIT"}
+_VERDICT_ALIASES = {
+    "AL": "BUY", "ALIM": "BUY", "ALIŞ": "BUY",
+    "SAT": "SELL", "SATIM": "SELL", "SATIŞ": "SELL",
+    "BEKLE": "WAIT", "BEKLEME": "WAIT", "KATALİZÖR-BEKLE": "WAIT",
+    "TUT": "HOLD", "TUTMA": "HOLD",
+}
+
+
+def normalize_verdict(value) -> str:
+    """LLM verdict'ini dört geçerli değerden birine indirger; geçersizse boş döner."""
+    if not isinstance(value, str):
+        return ""
+    v = value.strip().upper().replace("_", "-").replace(" ", "-")
+    if v in _VALID_VERDICTS:
+        return v
+    if v.startswith("WAIT"):
+        return "WAIT"
+    if v.startswith("BUY") or v.startswith("AL-"):
+        return "BUY"
+    if v.startswith("SELL") or v.startswith("SAT-"):
+        return "SELL"
+    if v.startswith("HOLD"):
+        return "HOLD"
+    return _VERDICT_ALIASES.get(v, "")
 
 
 def _is_transient_error(exc: BaseException) -> bool:
@@ -219,7 +263,15 @@ async def moderator_route(state: DebateState) -> dict:
             "debate_phase": "moderator_done",
         }
 
-    prompt = "İLK TUR AJAN ANALİZLERİ:\n"
+    question = (state.get("user_question") or "").strip()
+    prompt = ""
+    if question:
+        prompt += (
+            f"KULLANICI SORUSU: {question}\n"
+            "(Çelişkileri değerlendirirken bu sorunun odağını ve zaman ufkunu dikkate al; "
+            "yine de farklı zaman ufukları tek başına çelişki sayılmaz.)\n\n"
+        )
+    prompt += "İLK TUR AJAN ANALİZLERİ:\n"
     for arg in round1:
         prompt += json.dumps({
             "agent": arg.get("agent_name"),
@@ -236,6 +288,7 @@ async def moderator_route(state: DebateState) -> dict:
             "Bu ajanlar için çelişki üretme.\n"
         )
 
+    prompt += _interrupts_prompt(_user_interrupts(state))
     prompt += (
         "\nYukarıdaki iddiaları içerik ve kanıt düzeyinde karşılaştır. "
         "Farklı zaman ufukları veya farklı uzmanlık alanları tek başına çelişki "
@@ -251,7 +304,7 @@ async def moderator_route(state: DebateState) -> dict:
     try:
         response = await llm_manager.ainvoke(
             messages, temperature=0.2, tag="moderator_route",
-            max_output_tokens=900,
+            max_output_tokens=1500,
         )
         data = parse_json_response(response, {"contradictions": []})
         contradictions = normalize_contradictions(data.get("contradictions", []))
@@ -446,6 +499,20 @@ async def synthesize(state: DebateState) -> dict:
     prompt += json.dumps(_compact_responses(responses), ensure_ascii=False)
     if not round2_performed:
         prompt += "\n(İkinci tur yapılmadı; yapılmış gibi anlatma.)"
+    interrupts = _user_interrupts(state)
+    if interrupts:
+        prompt += _interrupts_prompt(interrupts)
+        prompt += (
+            "Raporda `user_objections_response` alanında her itiraza kısa, "
+            "veriye dayalı bir yanıt ver.\n"
+        )
+    question = (state.get("user_question") or "").strip()
+    if question:
+        prompt += (
+            f"\n\nKULLANICI SORUSU: {question}\n"
+            "Kararını ve summary_one_line'ı bu soruya doğrudan yanıt verecek şekilde ver; "
+            "sorudaki zaman ufkunu dikkate al ve verdict'i o ufka göre gerekçelendir."
+        )
     prompt += (
         "\n\nBu verilerle 12 bölümlük nihai raporu üret. Uzlaşılan ve "
         "uzlaşılamayan noktaları ayır; çözülmemiş çelişkileri gizleme. SADECE JSON."
@@ -456,29 +523,24 @@ async def synthesize(state: DebateState) -> dict:
         {"role": "user", "content": prompt},
     ]
 
-    response = await llm_manager.ainvoke(
-        messages, temperature=0.3, streaming=True, tag="synthesize",
-        max_output_tokens=3200,
-    )
+    synthesis_failed = ""
+    try:
+        response = await llm_manager.ainvoke(
+            messages, temperature=0.3, streaming=True, tag="synthesize",
+            max_output_tokens=4000,
+        )
+        synthesis_data = parse_json_response(response, None)
+        verdict = normalize_verdict(synthesis_data.get("verdict")) if isinstance(synthesis_data, dict) else ""
+        if not verdict:
+            synthesis_failed = "Sentez yanıtı ayrıştırılamadı."
+        else:
+            synthesis_data["verdict"] = verdict
+    except Exception as e:  # ajanların emeği kaybolmasın
+        logger.error("synthesis_llm_failed: %s", redact(e))
+        synthesis_failed = f"Sentez modeli yanıt vermedi: {redact(e)}"
 
-    synthesis_data = parse_json_response(response, {
-        "verdict": "WAIT",
-        "summary_one_line": "Sentez oluşturulamadı.",
-        "convergence_points": [],
-        "divergence_points": [],
-        "key_supporting_arguments": [],
-        "key_risk_factors": [],
-        "what_to_watch": [],
-        "bull_case": "",
-        "bear_case": "",
-        "technical_view": "",
-        "macro_view": "",
-        "resolved_points": [],
-        "unresolved_points": [],
-        "data_limitations": [],
-        "round2_note": "",
-        "disclaimer": "Bu eğitim amaçlıdır, yatırım tavsiyesi değildir.",
-    })
+    if synthesis_failed:
+        synthesis_data = _fallback_synthesis(round1, synthesis_failed)
 
     snapshot = state.get("market_snapshot") or {}
     data_quality = snapshot.get("data_quality") or {}
@@ -546,6 +608,7 @@ async def synthesize(state: DebateState) -> dict:
         "unresolved_contradictions": unresolved,
         "agent_status": agent_status,
         "failed_agents": failed_agents,
+        "user_interrupts": interrupts,
         "no_report": False,
     })
 
@@ -578,3 +641,46 @@ def _agent_thesis(round1: list, agent: str) -> str:
         if a.get("agent_name") == agent:
             return a.get("main_thesis", "")
     return ""
+
+
+def _fallback_synthesis(round1: list, reason: str) -> dict:
+    """Sentez LLM'i başarısız olursa raporu ajan çıktılarından kural tabanlı derler."""
+    stances = [a.get("stance") for a in round1]
+    bull = stances.count("bullish")
+    bear = stances.count("bearish")
+    if bull > bear and bull >= 2:
+        verdict = "BUY" if bull >= 3 else "HOLD"
+    elif bear > bull and bear >= 2:
+        verdict = "SELL" if bear >= 3 else "HOLD"
+    else:
+        verdict = "WAIT"
+    risks = []
+    for a in round1:
+        for r in (a.get("risks") or [])[:2]:
+            risks.append({"agent": a.get("agent_name"), "point": str(r)})
+    supporting = [
+        {"agent": a.get("agent_name"), "point": a.get("main_thesis")}
+        for a in round1 if a.get("main_thesis")
+    ]
+    limitations = [reason, "Bu rapor ajan çıktılarından otomatik derlenmiştir; "
+                   "uzlaşma/ayrışma analizi yapılamadı."]
+    for a in round1:
+        limitations.extend(str(x) for x in (a.get("data_limitations") or [])[:1])
+    return {
+        "verdict": verdict,
+        "summary_one_line": (
+            f"Otomatik derleme: {bull} ajan yükseliş, {bear} ajan düşüş yönünde "
+            f"görüş bildirdi ({len(round1)} başarılı ajan)."
+        ),
+        "convergence_points": [],
+        "divergence_points": [],
+        "key_supporting_arguments": supporting,
+        "key_risk_factors": risks[:6],
+        "what_to_watch": [],
+        "resolved_points": [],
+        "unresolved_points": [],
+        "data_limitations": limitations,
+        "round2_note": "",
+        "disclaimer": "Bu eğitim amaçlıdır, yatırım tavsiyesi değildir.",
+        "synthesis_fallback": True,
+    }

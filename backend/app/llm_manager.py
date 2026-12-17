@@ -346,7 +346,7 @@ async def ainvoke(
         )
 
     async with _sem:
-        return await _invoke_with_fallback(
+        response = await _invoke_with_fallback(
             messages,
             temperature=temperature,
             streaming=streaming,
@@ -354,6 +354,35 @@ async def ainvoke(
             tag=tag,
             max_output_tokens=max_output_tokens,
         )
+    _normalize_content(response)
+    return response
+
+
+def content_to_text(content: Any) -> str:
+    """Gemini içeriği str ya da parça listesi olabilir; her zaman düz metin döndürür."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and part.get("type", "text") == "text":
+                parts.append(str(part.get("text", "")))
+        return "".join(parts)
+    return str(content)
+
+
+def _normalize_content(response: Any) -> None:
+    """Ayrıştırıcılar düz metin bekler; liste içeriği metne çevrilir."""
+    content = getattr(response, "content", None)
+    if isinstance(content, list):
+        try:
+            response.content = content_to_text(content)
+        except Exception:
+            pass
 
 
 async def _invoke_with_fallback(
@@ -676,6 +705,9 @@ async def _call_gemini(
         "temperature": temperature,
         "streaming": streaming,
         "google_api_key": api_key,
+        # Yeniden deneme/fallback bu modülde yönetilir; LangChain'in iç
+        # üstel retry'ı (401'de bile ~60 sn) devre dışı.
+        "max_retries": 1,
     }
     if max_output_tokens:
         kwargs["max_output_tokens"] = max_output_tokens

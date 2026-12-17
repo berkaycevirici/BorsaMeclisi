@@ -2,7 +2,7 @@
 setlocal
 echo Starting BorsaMeclisi Setup...
 
-start "BorsaMeclisi Backend" /D "%~dp0backend" cmd /k ".\venv\Scripts\activate && uvicorn app.main:app --reload --port 8000"
+start "BorsaMeclisi Backend" /D "%~dp0backend" cmd /k "..\..\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000"
 start "BorsaMeclisi Frontend" /D "%~dp0frontend" cmd /k "npm run dev"
 
 echo.

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useDebateStore } from "../store/debateStore";
 import { useTheme, type ThemeMode } from "../theme";
+import { Portfolio } from "./Portfolio";
 
 const NAV = [
   { href: "#genel-bakis", label: "Genel bakış" },
@@ -62,6 +63,10 @@ export const DebateHeader: React.FC = () => {
         </nav>
 
         <div className="flex-1" />
+
+        <div className="mr-2">
+          <Portfolio />
+        </div>
 
         {/* Çalışma durumu */}
         {isRunning && (
