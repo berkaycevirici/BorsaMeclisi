@@ -55,6 +55,11 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
 
     buffers = {a: "" for a in AGENTS}
     last_emit = {a: 0.0 for a in AGENTS}
+    # İstemcide gösterilen metnin uzunluğu ve ajanın ilk kez başladığı bilgisi.
+    # Model/anahtar retry'ı veya model fallback'i her denemede yeni bir
+    # on_chat_model_start üretir; istemci metni yalnızca ilk denemede temizlenir.
+    shown_len = {a: 0 for a in AGENTS}
+    started = {a: False for a in AGENTS}
     last_phase = None
 
     try:
@@ -73,7 +78,10 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
                 if node in AGENTS:
                     buffers[node] = ""
                     last_emit[node] = 0.0
-                    await session.emit({"type": "agent_start", "agent": node})
+                    if not started[node]:
+                        started[node] = True
+                        shown_len[node] = 0
+                        await session.emit({"type": "agent_start", "agent": node})
 
             elif kind == "on_chat_model_stream":
                 node = _node_of(event)
@@ -86,11 +94,18 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
                     buffers[node] += content
                     display = buffers[node].split("---METADATA---")[0]
                     now = time.monotonic()
+                    # Retry/fallback denemesi: yeni metin, önceki gösterimi
+                    # geçene kadar ekrana yazılmaz; böylece yarım kalan deneme
+                    # ekrandaki yazıyı silmez/kısaltmaz. Nihai metin ajan
+                    # bitince on_chain_end'de yine tam olarak gönderilir.
+                    if len(display) < shown_len[node]:
+                        continue
                     # Idempotent anlık görüntü: istemci metni eklemez, set eder.
                     # Bu, parça tekrarı/çoklu listener kaynaklı çoğaltmayı bitirir
                     # ve her chunk'ta React re-render maliyetini azaltır.
                     if now - last_emit[node] >= 0.12:
                         last_emit[node] = now
+                        shown_len[node] = len(display)
                         await session.emit({
                             "type": "token_snapshot", "agent": node,
                             "content": display, "timestamp": time.time(),
@@ -114,6 +129,11 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
                     if args:
                         arg = args[0]
                         final_text = buffers.get(name, "").split("---METADATA---")[0].strip()
+                        if not final_text and arg.get("status") != "failed":
+                            # Akış parçası hiç gelmediyse (ör. fallback modeli
+                            # ayrıştırılmış yanıtı tek seferde döndürdüyse)
+                            # nihai metni yine de göster.
+                            final_text = str(arg.get("spoken_text") or "").strip()
                         if final_text:
                             await session.emit({
                                 "type": "token_snapshot", "agent": name,
