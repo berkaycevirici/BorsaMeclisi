@@ -72,6 +72,7 @@ export interface AgentState {
   currentText: string;
   tokens: string[];
   isStreaming: boolean;
+  isFinalizing?: boolean;
   isPaused: boolean;
   confidence: number;
   finalArgument: AgentArgument | null;
@@ -225,6 +226,7 @@ export interface DebateStore {
   setPhase: (phase: string) => void;
   setSessionId: (id: string) => void;
   setAgentError: (agent: string, message: string) => void;
+  setAgentFinalizing: (agent: string) => void;
   setAgentText: (agent: string, text: string) => void;
   resumeDebate: () => void;
   setContradictions: (items: Contradiction[], requiresDebate: boolean, moderatorError?: string) => void;

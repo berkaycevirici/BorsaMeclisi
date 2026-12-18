@@ -33,6 +33,9 @@ function dispatchMessage(raw: string) {
     case "agent_start":
       s.clearAgent(msg.agent);
       break;
+    case "agent_finalizing":
+      s.setAgentFinalizing(msg.agent);
+      break;
     case "agent_complete":
       s.completeAgent(msg.agent, msg.data);
       break;

@@ -5,6 +5,7 @@ const initialAgentState: AgentState = {
   currentText: "",
   tokens: [],
   isStreaming: false,
+  isFinalizing: false,
   isPaused: false,
   confidence: 0,
   finalArgument: null,
@@ -85,6 +86,7 @@ export const useDebateStore = create<DebateStore>((set) => ({
             tokens: [],
             currentText: "",
             isStreaming: false,
+            isFinalizing: false,
             finalArgument: null,
             confidence: 0,
             error: undefined,
@@ -103,6 +105,7 @@ export const useDebateStore = create<DebateStore>((set) => ({
           [key]: {
             ...state.agents[key],
             isStreaming: false,
+            isFinalizing: false,
             finalArgument: data,
             confidence: data.confidence_self ?? 0,
             // Stream edilmiş metni koru; bitişte tam metinle değiştirip "silinip
@@ -152,7 +155,19 @@ export const useDebateStore = create<DebateStore>((set) => ({
       return {
         agents: {
           ...state.agents,
-          [key]: { ...state.agents[key], isStreaming: false, error: message },
+          [key]: { ...state.agents[key], isStreaming: false, isFinalizing: false, error: message },
+        },
+      };
+    });
+  },
+
+  setAgentFinalizing: (agent: string) => {
+    set((state) => {
+      const key = agent as keyof typeof state.agents;
+      return {
+        agents: {
+          ...state.agents,
+          [key]: { ...state.agents[key], isFinalizing: true },
         },
       };
     });

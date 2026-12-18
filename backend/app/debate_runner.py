@@ -60,6 +60,7 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
     # on_chat_model_start üretir; istemci metni yalnızca ilk denemede temizlenir.
     shown_len = {a: 0 for a in AGENTS}
     started = {a: False for a in AGENTS}
+    meta_sent = {a: False for a in AGENTS}   # ---METADATA--- sonrası bildirimi
     last_phase = None
 
     try:
@@ -78,6 +79,7 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
                 if node in AGENTS:
                     buffers[node] = ""
                     last_emit[node] = 0.0
+                    meta_sent[node] = False
                     if not started[node]:
                         started[node] = True
                         shown_len[node] = 0
@@ -86,13 +88,30 @@ async def run_debate(session, question: str = "Bu hisseyi alalım mı?") -> None
             elif kind == "on_chat_model_stream":
                 node = _node_of(event)
                 if node in AGENTS:
+                    if meta_sent[node]:
+                        continue
                     chunk = event.get("data", {}).get("chunk", {})
                     # Akış parçası liste olarak da gelebilir (str += list çökmesin)
                     content = llm_manager.content_to_text(getattr(chunk, "content", None))
-                    if not content or "---METADATA---" in buffers[node]:
+                    if not content:
                         continue
                     buffers[node] += content
                     display = buffers[node].split("---METADATA---")[0]
+                    if "---METADATA---" in buffers[node]:
+                        # Görünür metin bitti; model artık ayırıcı sonrası JSON
+                        # metadata'sını üretiyor (bu 15-20 sn sürebilir). Son
+                        # parçayı throttle'a takılmadan hemen yayınla ve
+                        # istemciye "kanıtlar hazırlanıyor" durumunu bildir.
+                        meta_sent[node] = True
+                        display = display.strip()
+                        if display and len(display) >= shown_len[node]:
+                            shown_len[node] = len(display)
+                            await session.emit({
+                                "type": "token_snapshot", "agent": node,
+                                "content": display, "timestamp": time.time(),
+                            })
+                        await session.emit({"type": "agent_finalizing", "agent": node})
+                        continue
                     now = time.monotonic()
                     # Retry/fallback denemesi: yeni metin, önceki gösterimi
                     # geçene kadar ekrana yazılmaz; böylece yarım kalan deneme

@@ -71,7 +71,10 @@ export const AgentBubble: React.FC<AgentBubbleProps> = ({ agent, data, isInterru
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className={`bm-badge !h-[20px] !text-[10.5px] ${data.error ? "is-loss" : ""}`}>
-              {data.error ? "başarısız" : data.isStreaming ? "yazıyor" : data.finalArgument ? "tamam" : "bekliyor"}
+              {data.error ? "başarısız"
+                : data.isFinalizing ? "kanıtlar hazırlanıyor"
+                : data.isStreaming ? "yazıyor"
+                : data.finalArgument ? "tamam" : "bekliyor"}
             </span>
             {isInterruptible && data.isStreaming && (
               <button onClick={() => setIsModalOpen(true)} className="bm-btn bm-btn-quiet !h-7 !px-2 text-[11.5px]">
@@ -92,8 +95,13 @@ export const AgentBubble: React.FC<AgentBubbleProps> = ({ agent, data, isInterru
           ) : (
             <span style={{ color: "var(--bm-text-faint)" }}>Bu masa henüz görüş bildirmedi.</span>
           )}
-          {data.isStreaming && !data.error && (
+          {data.isStreaming && !data.isFinalizing && !data.error && (
             <span className="inline-block ml-1 animate-pulse" style={{ color: "var(--bm-accent)" }}>▍</span>
+          )}
+          {data.isFinalizing && !data.error && (
+            <p className="mt-2 text-[11.5px]" style={{ color: "var(--bm-text-faint)" }}>
+              Görüş tamamlandı; kanıt ve yapılandırılmış özet hazırlanıyor…
+            </p>
           )}
         </div>
 

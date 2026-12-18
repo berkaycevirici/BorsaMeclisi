@@ -96,6 +96,7 @@ _max_keys_per_model = 3
 _max_retry_after = 60.0
 _daily_cooldown_default = 3600.0
 _model_not_found_cooldown = 3600.0
+_attempt_timeout = 15.0  # tek LLM denemesi için üst sınır (sn) — takılan model analizi bekletmesin
 _thinking_budget: Optional[int] = 0  # 0 = düşünmeyi kapat (hız), -1 = SDK varsayılanı
 _thinking_off_models: set[str] = set()  # 0 bütçesini reddeden modeller
 _sem: Optional[asyncio.Semaphore] = None
@@ -108,7 +109,7 @@ def _read_settings() -> None:
     global _pool, _models, _max_retries_5xx, _max_keys_per_model
     global _max_retry_after, _daily_cooldown_default, _sem
     global _model_not_found_cooldown, _thinking_budget, _server_fail_cooldown
-    global _agent_rotation
+    global _agent_rotation, _attempt_timeout
 
     if _pool is not None:
         return
@@ -121,6 +122,7 @@ def _read_settings() -> None:
     _model_not_found_cooldown = _env_float("LLM_MODEL_NOT_FOUND_COOLDOWN", 3600.0)
     _server_fail_cooldown = _env_float("LLM_SERVER_ERROR_COOLDOWN", 30.0)
     _agent_rotation = _env_int("AGENT_MODEL_ROTATION", 1) == 1
+    _attempt_timeout = _env_float("LLM_ATTEMPT_TIMEOUT", 15.0)
 
     budget = _env_int("GEMINI_THINKING_BUDGET", 0)
     _thinking_budget = None if budget < 0 else budget
@@ -476,6 +478,25 @@ async def _invoke_with_fallback(
                     )
                     return response
 
+                except asyncio.TimeoutError:
+                    # Model çok yavaş/takıldı: beklemek yerine bu modeli kısa
+                    # süre atlayıp hızlıca sonraki modele geç.
+                    logger.warning(
+                        "llm.timeout tag=%s model=%s key=#%d timeout=%.0fs "
+                        "— sonraki modele geçiliyor",
+                        tag, model, key_idx + 1, _attempt_timeout,
+                    )
+                    _record_last(
+                        tag, model=model, key_index=key_idx + 1,
+                        attempts=attempts, status="failed",
+                        error_category="timeout", fallback=fallback_used,
+                        duration_ms=int(_attempt_timeout * 1000),
+                    )
+                    _set_cooldown(model, _server_fail_cooldown)
+                    model_unavailable = True
+                    cooled_down = True
+                    break
+
                 except Exception as exc:  # noqa: BLE001 — sınıflandırıyoruz
                     last_error = exc
                     status = _status_code(exc)
@@ -715,4 +736,6 @@ async def _call_gemini(
         # Gemini 2.5+ düşünme bütçesi: 0 = kapalı (hız).
         kwargs["thinking_budget"] = _thinking_budget
     llm = ChatGoogleGenerativeAI(**kwargs)
-    return await llm.ainvoke(messages, config=config)
+    return await asyncio.wait_for(
+        llm.ainvoke(messages, config=config), timeout=_attempt_timeout
+    )
